@@ -472,8 +472,12 @@ async function searchDtc(q) {
   }
   // keyword search over titles
   const idx = await loadIndex().catch(() => []);
+  // Common shop words -> the abbreviations used in code titles
+  const SYN = { oxygen: ["o2", "ho2s", "oxygen"], o2: ["o2", "ho2s", "oxygen"], throttle: ["throttle", "tp ", "tac"], egr: ["egr", "exhaust gas recirculation"],
+    evap: ["evap", "evaporative"], maf: ["maf", "mass air flow", "mass or volume air flow"], map: ["map ", "manifold absolute pressure"],
+    cat: ["catalyst"], catalytic: ["catalyst"], coolant: ["coolant", "ect"], transmission: ["transmission", "trans "], abs: ["abs", "anti-lock", "antilock"], can: ["can ", "communication"] };
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = idx.filter(([c, t]) => { const s = (c + " " + t).toLowerCase(); return words.every((w) => s.includes(w)); });
+  const hits = idx.filter(([c, t]) => { const s = (c + " " + t + " ").toLowerCase(); return words.every((w) => (SYN[w] || [w]).some((x) => s.includes(x))); });
   dtcOut.innerHTML = hits.length
     ? `<div class="card"><div class="small muted">${hits.length} match${hits.length === 1 ? "" : "es"}${hits.length > 100 ? " — showing first 100" : ""}</div>
        <ul class="list">${hits.slice(0, 100).map(([c, t]) => `<li><button class="link rel" data-code="${c}" style="text-align:left;color:inherit"><b class="code-title" style="font-size:15px">${c}</b> ${esc(t)}</button></li>`).join("")}</ul></div>`
