@@ -1,1 +1,53 @@
-# jess-car
+# Jess Car
+
+A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and get:
+
+- **Decoded specs**: engine, engine code, transmission, drive, trim, GVWR, plant and more (NHTSA vPIC)
+- **Recalls**: with "park it" / "park outside" / over-the-air flags (NHTSA)
+- **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
+- **Trouble codes**: about 9,500 generic OBD-II codes, each with its likely causes, symptoms, difficulty and labor hours. Look up several codes at once or search by keyword
+- **Garage and notes**: save vehicles and log fixes. Everything stays on the device (localStorage)
+
+It runs well in Safari on iPhone: no zoom when you tap a field, layout that respects the notch and home bar, light and dark mode, offline caching, and Add to Home Screen.
+
+Live: https://scott-jeffers.github.io/jess-car/
+
+## Run locally
+
+It's a static site with no build step:
+
+```sh
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+## Data
+
+| Source | Used for | License / terms |
+|---|---|---|
+| [NHTSA vPIC](https://vpic.nhtsa.dot.gov/api/) | VIN decoding, model lists | US government, public |
+| [NHTSA recalls & complaints](https://www.nhtsa.gov/nhtsa-datasets-and-apis) | Recalls, owner complaints | US government, public |
+| [OBDex](https://github.com/foerbsnavi/OBDex) | Trouble-code definitions (`data/dtc/`) | CC0 |
+
+NHTSA lists recalls by year, make and model, not by individual VIN. To confirm an open recall for a specific vehicle, check nhtsa.gov/recalls or ask the manufacturer.
+
+To rebuild the trouble-code files:
+
+```sh
+git clone --depth 1 https://github.com/foerbsnavi/OBDex /tmp/obdex
+pip install pyyaml
+python3 tools/build_dtc.py /tmp/obdex
+```
+
+## Layout
+
+```
+index.html            app shell
+css/app.css           styles (mobile-first, safe-area aware, dark mode)
+js/app.js             all app logic (vanilla JS module, no dependencies)
+sw.js                 service worker (offline shell, cached code lookups)
+data/dtc/             trouble-code JSON, split by prefix (P04.json, ...) + index.json
+tools/build_dtc.py    builds data/dtc from OBDex
+```
+
+Not affiliated with NHTSA. Always verify against OEM service information.

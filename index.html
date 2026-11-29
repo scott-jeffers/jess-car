@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Jess Car">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="Free VIN lookup, recalls, complaints and trouble codes for mechanics.">
+  <title>Jess Car</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="title">Jess Car</h1>
+  </header>
+
+  <main>
+    <!-- VEHICLE -->
+    <section id="tab-vehicle" class="tab active" aria-label="Vehicle">
+      <form id="vin-form" class="card" autocomplete="off">
+        <label for="vin">VIN</label>
+        <div class="row">
+          <input id="vin" name="vin" inputmode="text" autocapitalize="characters" autocorrect="off"
+                 spellcheck="false" maxlength="17" placeholder="17-character VIN" enterkeyhint="search">
+          <button type="submit" class="primary">Look up</button>
+        </div>
+        <p class="hint" id="vin-hint">Tip: tap the field, then the Scan Text button on the iPhone keyboard to read the VIN off the dash or door jamb.</p>
+        <details class="ymm">
+          <summary>No VIN? Use year / make / model</summary>
+          <div class="grid3">
+            <select id="ymm-year" aria-label="Year"></select>
+            <select id="ymm-make" aria-label="Make" disabled><option value="">Make</option></select>
+            <select id="ymm-model" aria-label="Model" disabled><option value="">Model</option></select>
+          </div>
+          <button type="button" id="ymm-go" class="primary wide" disabled>Look up</button>
+        </details>
+      </form>
+      <div id="vehicle-out"></div>
+    </section>
+
+    <!-- CODES -->
+    <section id="tab-codes" class="tab" aria-label="Trouble codes">
+      <form id="dtc-form" class="card" autocomplete="off">
+        <label for="dtc">Trouble code or keyword</label>
+        <div class="row">
+          <input id="dtc" autocapitalize="characters" autocorrect="off" spellcheck="false"
+                 placeholder="P0420, P0171 P0174, misfire…" enterkeyhint="search">
+          <button type="submit" class="primary">Search</button>
+        </div>
+        <p class="hint">Generic OBD-II codes (P0/P2/P3, B0, C0, U0/U3). Enter several codes separated by spaces.</p>
+      </form>
+      <div id="dtc-out"></div>
+    </section>
+
+    <!-- GARAGE -->
+    <section id="tab-garage" class="tab" aria-label="Garage">
+      <div id="garage-out"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar" role="tablist">
+    <button role="tab" data-tab="vehicle" class="active" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11m-14 0h14m-14 0a2 2 0 0 0-2 2v3h2m14-5a2 2 0 0 1 2 2v3h-2M5 16v2m14-2v2M7.5 13.5h.01M16.5 13.5h.01"/></svg>
+      <span>Vehicle</span>
+    </button>
+    <button role="tab" data-tab="codes" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7m8-2.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm-.7 1.8L21 19"/></svg>
+      <span>Codes</span>
+    </button>
+    <button role="tab" data-tab="garage" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-6 9 6v10H3zM7 20v-6h10v6M7 17h10"/></svg>
+      <span>Garage</span>
+    </button>
+  </nav>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
