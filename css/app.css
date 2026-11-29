@@ -166,3 +166,11 @@ details.item .body { padding-top: 8px; font-size: 14px; }
 
 a { color: var(--accent); }
 .footer-note { font-size: 12px; color: var(--muted); text-align: center; margin: 18px 0 0; }
+
+.lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.mfr-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.mfr-box .lbl { color: var(--accent); }
+.mfr-box .mfr-desc { font-size: 17px; font-weight: 650; margin-top: 2px; }
+.mfr-box.none { border-style: dashed; border-color: var(--line); background: none; }
+.mfr-box.none .lbl { color: var(--muted); }
+details.others { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }

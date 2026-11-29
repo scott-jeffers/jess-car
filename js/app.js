@@ -168,6 +168,7 @@ function renderVehicle(v) {
       ${v.vin && !v.checkOk ? `<p class="hint"><span class="tag warn">Check digit</span>The 9th character doesn't validate. Normal for non-North-American VINs; otherwise re-check for a typo.</p>` : ""}
       ${r?.ErrorCode && !/^0/.test(r.ErrorCode) && v.checkOk ? `<p class="hint">${esc(r.ErrorText)}</p>` : ""}
       ${r ? `<details class="item"><summary><b>Specs</b></summary><div class="body">${specRows(r)}</div></details>` : ""}
+      <button id="codes-btn" class="wide" style="margin-top:12px">Look up trouble codes for this ${esc(title(v.make))} →</button>
     </div>
     <div class="stats">
       <div class="stat" id="st-recalls"><b>…</b><span>Recalls</span></div>
@@ -181,6 +182,8 @@ function renderVehicle(v) {
     <p class="footer-note">Recall and complaint data from NHTSA, listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>
   `;
   $("#save-btn").addEventListener("click", () => { toggleSave(v); renderVehicle(v); });
+  setCodeVehicle(v);
+  $("#codes-btn").addEventListener("click", () => { setCodeVehicle(v); showTab("codes"); dtcInput.focus(); });
   renderNotes(v);
   loadSafetyData(v);
 }
@@ -400,7 +403,7 @@ function renderGarage() {
     <div class="card small">
       <h2>About</h2>
       <p>Free and ad-free. Everything you save stays on this device.</p>
-      <p class="muted">Sources: NHTSA vPIC VIN decoder, NHTSA recalls & complaints, and the <a href="https://github.com/foerbsnavi/OBDex" target="_blank" rel="noopener">OBDex</a> trouble-code dataset (CC0). Not affiliated with NHTSA. Always verify against OEM service information.</p>
+      <p class="muted">Sources: NHTSA vPIC VIN decoder, NHTSA recalls & complaints, the <a href="https://github.com/foerbsnavi/OBDex" target="_blank" rel="noopener">OBDex</a> trouble-code dataset (CC0), and <a href="https://github.com/Wal33D/dtc-database" target="_blank" rel="noopener">dtc-database</a> for make-specific codes (MIT). Not affiliated with NHTSA. Always verify against OEM service information.</p>
       <p class="muted">Add to Home Screen: tap Share → Add to Home Screen in Safari.</p>
     </div>`;
   const all = [...g, ...r];
@@ -450,11 +453,39 @@ mdSel.addEventListener("change", () => { ymmGo.disabled = !mdSel.value; });
 ymmGo.addEventListener("click", () => lookupYmm(ySel.value, mkSel.value, mdSel.value));
 
 // ---------- trouble codes ----------
-const dtcInput = $("#dtc"), dtcOut = $("#dtc-out");
+const dtcInput = $("#dtc"), dtcOut = $("#dtc-out"), makeSel = $("#dtc-make");
 const CODE_RE = /^[PBCU][0-9A-F]{4}$/;
 let dtcIndex = null;
 const loadIndex = () => (dtcIndex ||= getJSON("data/dtc/index.json"));
 const loadCode = async (code) => (await getJSON(`data/dtc/${code.slice(0, 3)}.json`).catch(() => ({})))[code];
+const loadOem = async (code) => (await getJSON(`data/oem/${code.slice(0, 3)}.json`).catch(() => ({})))[code] || {};
+
+// Vehicle make -> manufacturer code group (brands that share code definitions)
+const GROUP_NAMES = { GM: "GM", FORD: "Ford", CHRYSLER: "Chrysler / Dodge / Jeep / Ram", TOYOTA: "Toyota / Lexus", HONDA: "Honda / Acura",
+  NISSAN: "Nissan / Infiniti", VW: "Volkswagen", AUDI: "Audi", BMW: "BMW / Mini", MERCEDES: "Mercedes-Benz", MAZDA: "Mazda",
+  SUBARU: "Subaru", MITSUBISHI: "Mitsubishi", KIA: "Kia / Hyundai", JAGUAR: "Jaguar", SUZUKI: "Suzuki" };
+function makeGroup(make) {
+  const m = norm(make);
+  if (/^(CHEVROLET|CHEVY|GMC|BUICK|CADILLAC|PONTIAC|OLDSMOBILE|SATURN|HUMMER|GEO)$/.test(m)) return "GM";
+  if (/^(FORD|LINCOLN|MERCURY)$/.test(m)) return "FORD";
+  if (/^(CHRYSLER|DODGE|JEEP|RAM|PLYMOUTH)$/.test(m)) return "CHRYSLER";
+  if (/^(TOYOTA|LEXUS|SCION)$/.test(m)) return "TOYOTA";
+  if (/^(HONDA|ACURA)$/.test(m)) return "HONDA";
+  if (/^(NISSAN|INFINITI|DATSUN)$/.test(m)) return "NISSAN";
+  if (m === "VOLKSWAGEN") return "VW";
+  if (/^(BMW|MINI)$/.test(m)) return "BMW";
+  if (m.startsWith("MERCEDES")) return "MERCEDES";
+  if (/^(KIA|HYUNDAI|GENESIS)$/.test(m)) return "KIA";
+  return GROUP_NAMES[m] ? m : "";
+}
+makeSel.innerHTML = `<option value="">Any make</option>` + Object.entries(GROUP_NAMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+makeSel.value = store.get("dtcGroup", "");
+makeSel.addEventListener("change", () => { store.set("dtcGroup", makeSel.value); if (dtcInput.value.trim()) searchDtc(dtcInput.value); });
+function setCodeVehicle(v) {
+  const g = makeGroup(v.make);
+  makeSel.value = g;
+  store.set("dtcGroup", g);
+}
 
 $("#dtc-form").addEventListener("submit", (e) => { e.preventDefault(); dtcInput.blur(); searchDtc(dtcInput.value); });
 
@@ -465,8 +496,8 @@ async function searchDtc(q) {
   const codes = tokens.map((t) => t.replace(/^([PBCU])-?/, "$1")).filter((t) => CODE_RE.test(t));
   dtcOut.innerHTML = `<div class="loading">Searching…</div>`;
   if (codes.length && codes.length === tokens.length) {
-    const recs = await Promise.all(codes.map(loadCode));
-    dtcOut.innerHTML = codes.map((c, i) => codeCard(c, recs[i])).join("");
+    const recs = await Promise.all(codes.map((c) => Promise.all([loadCode(c), loadOem(c)])));
+    dtcOut.innerHTML = codes.map((c, i) => codeCard(c, recs[i][0], recs[i][1], makeSel.value)).join("");
     bindRelated();
     return;
   }
@@ -486,21 +517,45 @@ async function searchDtc(q) {
 }
 
 const DIFF = { easy: ["good", "Easy"], medium: ["warn", "Medium"], hard: ["bad", "Hard"], shop_only: ["bad", "Shop tools needed"] };
-function codeCard(code, r) {
-  if (!r) {
-    const mfr = /^[PBCU]1|^P3[0-3]|^[BCU][123]/.test(code);
-    return `<div class="card"><div class="code-title">${esc(code)}</div><p class="muted">${mfr ? "This looks like a manufacturer-specific code — its meaning depends on the make. Check OEM service info." : "Not found in the generic code list."}</p></div>`;
-  }
-  const d = DIFF[r.df];
+const isMfrRange = (code) => /^[PBCU]1|^P3[0-3]|^[BCU][23]/.test(code);
+
+function codeCard(code, r, oem, group) {
+  const mine = group && oem[group];
+  const others = Object.entries(oem).filter(([g]) => g !== group);
+  const gName = GROUP_NAMES[group] || "";
+  const mfrRange = isMfrRange(code);
+
+  const mfrBox = mine
+    ? `<div class="mfr-box"><div class="lbl">${esc(gName)} meaning</div><div class="mfr-desc">${esc(mine)}</div></div>`
+    : group && mfrRange
+      ? `<div class="mfr-box none"><div class="lbl">${esc(gName)} meaning</div><div class="small">No ${esc(gName)}-specific definition on file${r ? " — the generic meaning below normally applies" : " — check OEM service info"}.</div></div>`
+      : "";
+
+  const othersBox = others.length
+    ? `<details class="item others"${!r && !mine ? " open" : ""}><summary><b class="small">${group ? "Other makes" : "Meaning by make"} (${others.length})</b></summary><div class="body">
+        <ul class="list">${others.map(([g, d]) => `<li><div class="small muted">${esc(GROUP_NAMES[g] || g)}</div>${esc(d)}</li>`).join("")}</ul></div></details>`
+    : "";
+
+  const generic = r
+    ? (() => {
+        const d = DIFF[r.df];
+        return `<div class="lbl" style="margin-top:${mine || mfrBox ? 14 : 2}px">Generic (SAE J2012)</div>
+          <h2 style="margin-top:2px">${esc(r.t)}</h2>
+          <div>${d ? `<span class="tag ${d[0]}">${d[1]}</span>` : ""}${r.h ? `<span class="tag">${esc(r.h[0])}–${esc(r.h[1])} h</span>` : ""}${r.f.includes("mil") ? `<span class="tag">MIL on</span>` : ""}${r.f.includes("limp_mode_possible") ? `<span class="tag warn">Limp mode possible</span>` : ""}${r.f.includes("emissions_relevant") ? `<span class="tag">Emissions</span>` : ""}</div>
+          <p class="small">${esc(r.d)}</p>
+          ${r.c.length ? `<h3>Common causes</h3><ul class="list causes">${r.c.map(([l, t]) => `<li><span class="dot ${l}"></span><span>${esc(t)}</span></li>`).join("")}</ul>
+            <p class="small muted"><span class="dot h" style="display:inline-block"></span> likely <span class="dot m" style="display:inline-block;margin-left:8px"></span> possible <span class="dot l" style="display:inline-block;margin-left:8px"></span> less likely</p>` : ""}
+          ${r.s.length ? `<h3>Symptoms</h3><ul class="small" style="margin:0;padding-left:18px">${r.s.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
+          ${r.rel.length ? `<h3>Related codes</h3><div class="chips">${r.rel.map((c) => `<button class="chip rel" data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}`;
+      })()
+    : `<p class="small muted" style="margin-top:10px">${mfrRange ? "Manufacturer-specific code — not part of the generic SAE list, so its meaning depends on the make." : "Not in the generic SAE list."}${!group && others.length ? " Pick the make above to highlight the right meaning." : ""}${!others.length && !mine ? " No make-specific definitions on file — check OEM service info." : ""}</p>`;
+
   return `<div class="card">
     <div class="code-title">${esc(code)}</div>
-    <h2 style="margin-top:2px">${esc(r.t)}</h2>
-    <div>${d ? `<span class="tag ${d[0]}">${d[1]}</span>` : ""}${r.h ? `<span class="tag">${esc(r.h[0])}–${esc(r.h[1])} h</span>` : ""}${r.f.includes("mil") ? `<span class="tag">MIL on</span>` : ""}${r.f.includes("limp_mode_possible") ? `<span class="tag warn">Limp mode possible</span>` : ""}${r.f.includes("emissions_relevant") ? `<span class="tag">Emissions</span>` : ""}</div>
-    <p class="small">${esc(r.d)}</p>
-    ${r.c.length ? `<h3>Common causes</h3><ul class="list causes">${r.c.map(([l, t]) => `<li><span class="dot ${l}"></span><span>${esc(t)}</span></li>`).join("")}</ul>
-      <p class="small muted"><span class="dot h" style="display:inline-block"></span> likely <span class="dot m" style="display:inline-block;margin-left:8px"></span> possible <span class="dot l" style="display:inline-block;margin-left:8px"></span> less likely</p>` : ""}
-    ${r.s.length ? `<h3>Symptoms</h3><ul class="small" style="margin:0;padding-left:18px">${r.s.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
-    ${r.rel.length ? `<h3>Related codes</h3><div class="chips">${r.rel.map((c) => `<button class="chip rel" data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
+    ${mfrBox}
+    ${generic}
+    ${othersBox}
+    ${mine || others.length ? `<p class="small muted" style="margin:10px 0 0">Make-specific meanings are community-sourced — confirm in OEM service info.</p>` : ""}
   </div>`;
 }
 function bindRelated() {

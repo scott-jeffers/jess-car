@@ -54,7 +54,9 @@
                  placeholder="P0420, P0171 P0174, misfire…" enterkeyhint="search">
           <button type="submit" class="primary">Search</button>
         </div>
-        <p class="hint">Generic OBD-II codes (P0/P2/P3, B0, C0, U0/U3). Enter several codes separated by spaces.</p>
+        <label for="dtc-make" style="margin-top:12px">Make</label>
+        <select id="dtc-make"></select>
+        <p class="hint">Shows the generic SAE meaning plus the make-specific one (P1xxx etc.). Set automatically when you look up a vehicle. Enter several codes separated by spaces.</p>
       </form>
       <div id="dtc-out"></div>
     </section>
