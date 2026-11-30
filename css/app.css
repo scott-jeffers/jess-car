@@ -278,3 +278,74 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
   main { padding-left: calc(env(safe-area-inset-left) + 8px); padding-right: calc(env(safe-area-inset-right) + 8px); }
   .card { padding: 12px; }
 }
+
+/* ---------------- organization: glance, section nav, collapsible cards ---------------- */
+:root { --top-h: calc(env(safe-area-inset-top) + 44px); --nav-h: 48px; }
+.top { min-height: var(--top-h); box-sizing: border-box; }
+.card.sec, #overview, #glance { scroll-margin-top: calc(var(--top-h) + var(--nav-h) + 8px); }
+
+/* compact VIN bar once a vehicle is showing */
+#vin-form.compact { padding: 8px 10px; }
+#vin-form.compact > label, #vin-form.compact #vin-hint { display: none; }
+#vin-form.compact .ymm { margin-top: 2px; }
+#vin-form.compact .ymm summary { padding: 8px 0 2px; font-size: 13px; min-height: 0; }
+
+/* at a glance */
+.glance h2 { margin-bottom: 4px; }
+.glance-list { list-style: none; margin: 0; padding: 0; }
+.glance-list li + li { border-top: 1px solid var(--line); }
+.glance-list a { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; color: inherit; text-decoration: none; font-size: 15px; line-height: 1.35; min-height: 44px; box-sizing: border-box; }
+.glance-list .gi { flex: none; width: 22px; text-align: center; }
+.glance-list a.bad { color: var(--bad); font-weight: 650; }
+.glance-list a.warn span:last-child { font-weight: 600; }
+.glance-list a.good { color: var(--good); }
+
+/* sticky section strip */
+.secnav {
+  position: sticky; top: var(--top-h); z-index: 4;
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  margin: 0 -12px 12px; padding: 8px 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.secnav::-webkit-scrollbar { display: none; }
+.secnav a {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px;
+  border-radius: 999px; background: var(--card); border: 1px solid var(--line);
+  color: var(--ink); font-size: 14px; font-weight: 550; text-decoration: none; white-space: nowrap;
+}
+.secnav a .n { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.secnav a .n:empty { display: none; }
+.secnav a.flag .n { color: var(--bad); }
+.secnav a.on { border-color: var(--accent); color: var(--accent); }
+
+/* collapsible section cards: tap the heading */
+.card.sec > h2 { display: flex; align-items: center; gap: 8px; margin: -14px -14px 0; padding: 14px 40px 14px 14px; min-height: 48px; box-sizing: border-box; cursor: pointer; position: relative; border-radius: var(--radius); }
+.card.sec > h2 .cnt { margin-left: auto; color: var(--muted); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.card.sec > h2 .cnt:empty { display: none; }
+.card.sec.flag > h2 .cnt { color: var(--bad); }
+.card.sec > h2::before { content: "›"; position: absolute; right: 16px; top: 50%; margin-top: -13px; font-size: 22px; line-height: 26px; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+.card.sec.collapsed > h2::before { transform: none; }
+.card.sec > h2 + * { margin-top: 2px; }
+.card.sec.collapsed { padding-bottom: 14px; }
+.card.sec.collapsed > :not(h2) { display: none; }
+.card.sec { padding-bottom: 14px; }
+@media (hover: hover) and (pointer: fine) { .card.sec > h2:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); } }
+@media (max-width: 380px) { .card.sec > h2 { margin: -12px -12px 0; padding: 12px 36px 12px 12px; } }
+
+/* home list */
+.row-btn { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; text-align: left; background: none; padding: 10px 0; min-height: 52px; border-radius: 0; }
+.row-btn .chev { color: var(--muted); font-size: 20px; }
+
+@media (min-width: 960px) {
+  :root { --top-h: calc(56px + env(safe-area-inset-top)); }
+  .vtop { display: grid; grid-template-columns: 400px 1fr; gap: 16px; align-items: start; }
+  .vtop .card { margin-bottom: 12px; }
+  .secnav { margin: 0 0 12px; border-radius: 12px; border: 1px solid var(--line); }
+  .card.sec > h2 { margin: -18px -18px 0; padding: 16px 44px 16px 18px; }
+}
+@media (min-width: 960px) and (max-width: 1100px) { .vtop { grid-template-columns: 360px 1fr; } }
+
+#codes-btn { display: block; margin-top: 4px; }
+@media (max-width: 380px) { .secnav { margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; } }
+.vtop > .card { order: 0; }

@@ -198,7 +198,9 @@ function engineSummary(v) {
   const e = v.raw ? engineInfo(v.raw, makeGroup(v.make)) : null;
   const confirmed = store.get("engcode:" + vKey(v), "");
   const code = confirmed || v.epa?.codes?.[0] || e?.codes[0]?.code || "";
-  const first = v.raw?.EngineModel && !/^L[A-Z0-9]{2}\b/.test(v.raw.EngineModel) ? v.raw.EngineModel : v.raw?.DisplacementL ? `${(+v.raw.DisplacementL).toFixed(1)}L` : "";
+  const disp = v.raw?.DisplacementL ? `${(+v.raw.DisplacementL).toFixed(1)}L` : "";
+  const em = String(v.raw?.EngineModel || "").trim();
+  const first = em && !/^L[A-Z0-9]{2}\b/.test(em) && norm(em) !== norm(code) ? em : disp;
   const fam = (e?.family || "").replace(/\s*\(([^)]*)\)/, (m, g) => (first && g.includes(first) ? "" : m));
   return [fam && first && fam.startsWith(first) ? "" : first, fam, code].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · ");
 }
@@ -218,15 +220,113 @@ function renderEngine(v) {
   if (w) w.innerHTML = engineBlock(v);
   if (sEl) sEl.textContent = engineSummary(v);
   bindEngine(v);
+  updateGlance();
+}
+
+// ---------- section navigation, collapsible cards, at-a-glance ----------
+const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["maint", "Maintenance"], ["tsbs", "TSBs"], ["complaints", "Complaints"],
+  ["investigations", "Investigations"], ["fuel", "Fuel & drivetrain"], ["ratings", "Crash ratings"], ["notes", "Notes"]];
+const SEC_DEFAULT_CLOSED = new Set(["tsbs", "complaints", "investigations"]);
+const isClosed = (id) => store.get("sec:" + id, SEC_DEFAULT_CLOSED.has(id));
+const secClosed = (id) => (isClosed(id) ? " collapsed" : "");
+let glanceData = {};
+let curVehicle = null;
+
+function setCount(id, n, flag) {
+  const chip = out.querySelector(`.secnav [data-sec="${id}"]`);
+  if (chip) { chip.querySelector(".n").textContent = n === "" || n == null ? "" : String(n); chip.classList.toggle("flag", !!flag); }
+  const card = $("#" + id);
+  if (card) { if (typeof n === "number") card.dataset.count = n; else delete card.dataset.count; card.classList.toggle("flag", !!flag); syncHeading(card); }
+}
+function syncHeading(card) {
+  const h = card.querySelector(":scope > h2");
+  if (!h) return;
+  h.setAttribute("role", "button");
+  h.tabIndex = 0;
+  h.setAttribute("aria-expanded", String(!card.classList.contains("collapsed")));
+  let c = h.querySelector(".cnt");
+  if (!c) { c = document.createElement("span"); c.className = "cnt"; h.appendChild(c); }
+  const want = card.dataset.count ?? "";
+  if (c.textContent !== want) c.textContent = want;
+}
+function toggleSection(card, open) {
+  const want = open ?? card.classList.contains("collapsed");
+  card.classList.toggle("collapsed", !want);
+  store.set("sec:" + card.id, !want);
+  syncHeading(card);
+}
+function openSection(id) {
+  const el = $("#" + id);
+  if (!el) return;
+  if (el.classList.contains("collapsed")) toggleSection(el, true);
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+let secObserver;
+function setupSections() {
+  out.querySelectorAll(".card.sec").forEach(syncHeading);
+  // Render functions replace card contents; re-apply heading semantics when they do.
+  if (!setupSections.mo) {
+    setupSections.mo = new MutationObserver((muts) => muts.forEach((m) => m.target.classList?.contains("sec") && syncHeading(m.target)));
+    setupSections.mo.observe(out, { childList: true, subtree: true });
+  }
+  out.querySelectorAll(".secnav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openSection(a.dataset.sec); }));
+  // Highlight the section currently on screen and keep its chip visible in the strip.
+  secObserver?.disconnect();
+  const nav = out.querySelector(".secnav");
+  const visible = new Set();
+  secObserver = new IntersectionObserver((entries) => {
+    entries.forEach((x) => (x.isIntersecting ? visible.add(x.target) : visible.delete(x.target)));
+    const vis = [...visible].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+    if (!vis) return;
+    nav.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.sec === vis.id));
+    const on = nav.querySelector("a.on");
+    if (on) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
+  }, { rootMargin: "-120px 0px -60% 0px" });
+  SECTIONS.forEach(([id]) => { const el = $("#" + id); if (el) secObserver.observe(el); });
+}
+// One delegated handler for all collapsible headings (click + keyboard)
+out.addEventListener("click", (e) => {
+  const h = e.target.closest(".card.sec > h2");
+  if (h) toggleSection(h.parentElement);
+});
+out.addEventListener("keydown", (e) => {
+  const h = e.target.closest?.(".card.sec > h2");
+  if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleSection(h.parentElement); }
+});
+
+function updateGlance() {
+  const el = $("#glance ul");
+  if (!el || !curVehicle) return;
+  const v = curVehicle, g = glanceData, rows = [];
+  const rc = g.recalls;
+  if (rc) {
+    const urgent = rc.filter((r) => r.parkIt || r.parkOutSide);
+    if (urgent.length) rows.push(["bad", "⚠", `${urgent[0].parkIt ? "Park-it" : "Park-outside"} recall: ${title(String(urgent[0].Component || "").split(":").pop())}${urgent.length > 1 ? ` (+${urgent.length - 1} more)` : ""}`, "recalls"]);
+    else if (rc.length) rows.push(["warn", "!", `${rc.length} recall${rc.length > 1 ? "s" : ""} on file — confirm whether ${rc.length > 1 ? "they're" : "it's"} done for this VIN`, "recalls"]);
+    else rows.push(["good", "✓", "No recalls on file for this year/model", "recalls"]);
+  }
+  if (g.maint) rows.push(["", "🛢", `Oil: every ${g.maint.expert.toLocaleString()} mi${g.maint.differs ? ` (manufacturer: up to ${g.maint.oem.miles.toLocaleString()})` : ""}`, "maint"]);
+  const topUp = g.maint?.upgrades?.find((u) => u.p === "high" && u.src === "Known issue");
+  if (topUp) rows.push(["warn", "🔧", `Known issue: ${topUp.t}`, "maint"]);
+  if (g.mined?.length) rows.push(["", "📋", `Most-reported problem: ${g.mined[0][0]} (${g.mined[0][2]} of ${g.complaints} complaints)`, "complaints"]);
+  const openInv = (g.inv || []).filter((i) => !i.dateClosed || i.dateClosed === "None");
+  if (openInv.length) rows.push(["warn", "🔍", `Open NHTSA investigation: ${openInv[0].subject}`, "investigations"]);
+  el.innerHTML = rows.length
+    ? rows.map(([cls, icon, text, sec]) => `<li><a href="#" data-go="${sec}" class="${cls}"><span class="gi" aria-hidden="true">${icon}</span><span>${esc(text)}</span></a></li>`).join("")
+    : `<li class="muted small">Loading…</li>`;
+  el.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openSection(a.dataset.go); }));
 }
 
 function renderVehicle(v) {
   v._seq = ++renderSeq;
   v._req = 0;
+  curVehicle = v;
+  glanceData = {};
   const saved = isSaved(v);
   const r = v.raw;
-  out.innerHTML = `<div class="vcols"><div class="vcol vcol-l">
-    <div class="card o-head">
+  $("#vin-form").classList.add("compact");
+  out.innerHTML = `<div class="vtop">
+    <div class="card o-head" id="overview">
       <div class="vh-head">
         <div>
           <h2>${esc(vName(v))}</h2>
@@ -239,23 +339,22 @@ function renderVehicle(v) {
       ${r?.ErrorCode && !/^0/.test(r.ErrorCode) && v.checkOk ? `<p class="hint">${esc(r.ErrorText)}</p>` : ""}
       <div class="eng-sum" id="eng-sum">${r ? esc(engineSummary(v)) : ""}</div>
       ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs</b></summary><div class="body"><div id="eng-wrap">${engineBlock(v)}</div>${specRows(r, v)}</div></details>` : ""}
-      <button id="codes-btn" class="wide" style="margin-top:12px">Look up trouble codes for this ${esc(title(v.make))} →</button>
+      <button id="codes-btn" class="link small" type="button">Look up trouble codes for this ${esc(title(v.make))} ›</button>
     </div>
-    <div class="stats o-stats">
-      <a class="stat" href="#" data-jump="recalls" id="st-recalls"><b>…</b><span>Recalls</span></a>
-      <a class="stat" href="#" data-jump="tsbs" id="st-tsbs"><b>…</b><span>TSBs</span></a>
-      <a class="stat" href="#" data-jump="complaints" id="st-complaints"><b>…</b><span>Complaints</span></a>
+    <div class="card glance" id="glance"><h2>At a glance</h2><ul class="glance-list"><li class="muted small">Loading…</li></ul></div>
     </div>
+    <nav class="secnav" aria-label="Sections">${SECTIONS.filter(([id]) => id !== "fuel" || r).map(([id, label]) => `<a href="#" data-sec="${id}">${label}<span class="n"></span></a>`).join("")}</nav>
+    <div class="vcols"><div class="vcol vcol-l">
     <div id="model-pick" class="o-pick"></div>
-    <div class="card o-maint" id="maint"></div>
-    ${r ? `<div class="card o-fuel" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div></div>` : ""}
-    <div class="card o-ratings" id="ratings"><h2>Crash test ratings</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card o-notes" id="notes"></div>
+    <div class="card sec o-maint${secClosed("maint")}" id="maint"></div>
+    ${r ? `<div class="card sec o-fuel${secClosed("fuel")}" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div></div>` : ""}
+    <div class="card sec o-ratings${secClosed("ratings")}" id="ratings"><h2>Crash test ratings</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec o-notes${secClosed("notes")}" id="notes"></div>
     </div><div class="vcol vcol-r">
-    <div class="card o-recalls" id="recalls"><h2>Recalls</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card o-tsbs" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card o-complaints" id="complaints"><h2>Owner complaints</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card o-inv" id="investigations"><h2>Defect investigations</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec o-recalls${secClosed("recalls")}" id="recalls"><h2>Recalls</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec o-tsbs${secClosed("tsbs")}" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec o-complaints${secClosed("complaints")}" id="complaints"><h2>Owner complaints</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec o-inv${secClosed("investigations")}" id="investigations"><h2>Defect investigations</h2><div class="loading" role="status">Loading…</div></div>
     </div></div>
     <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>`;
   $("#save-btn").addEventListener("click", () => { toggleSave(v); renderVehicle(v); });
@@ -263,13 +362,14 @@ function renderVehicle(v) {
   $("#specs-d")?.addEventListener("toggle", (e) => store.set("specsOpen", e.target.open));
   bindEngine(v);
   $("#codes-btn").addEventListener("click", () => { setCodeVehicle(v); showTab("codes"); dtcInput.focus(); });
-  out.querySelectorAll("[data-jump]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $("#" + a.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
+  setupSections();
   renderNotes(v);
   renderMaint(v);
+  updateGlance();
   loadSafetyData(v);
   if (r) {
     fuelLookup(v).then((f) => !stale(v) && renderFuel(v, f)).catch(() => !stale(v) && renderFuel(v, null));
-    if (!v.epa) epaLookup(v).then((e) => { if (e && !stale(v)) { v.epa = e; renderEngine(v); } }).catch(() => {});
+    if (!v.epa) epaLookup(v).then((e) => { if (e && !stale(v)) { v.epa = e; renderEngine(v); updateGlance(); } }).catch(() => {});
   }
 }
 
@@ -352,8 +452,7 @@ async function loadSafetyData(v) {
 async function fetchSafety(v, model) {
   $("#recalls").innerHTML = `<h2>Recalls</h2><div class="loading" role="status">Loading…</div>`;
   $("#complaints").innerHTML = `<h2>Owner complaints</h2><div class="loading" role="status">Loading…</div>`;
-  $("#st-recalls b").textContent = "…";
-  $("#st-complaints b").textContent = "…";
+  setCount("recalls", "…"); setCount("complaints", "…");
 
   // NHTSA can file recalls and complaints for one vehicle under different names
   // (2017 VW: recalls under "GOLF ALLTRACK", complaints under "ALLTRACK"), so each
@@ -367,9 +466,9 @@ async function fetchSafety(v, model) {
   const live = () => !stale(v) && v._req === req;
   firstHit("recalls/recallsByVehicle")
     .then((l) => live() && renderRecalls(l))
-    .catch((e) => { if (!live()) return; $("#recalls").innerHTML = `<h2>Recalls</h2><p class="error">Couldn't load recalls (${esc(e.message)}).</p>`; $("#st-recalls b").textContent = "–"; });
+    .catch((e) => { if (!live()) return; $("#recalls").innerHTML = `<h2>Recalls</h2><p class="error">Couldn't load recalls (${esc(e.message)}).</p>`; setCount("recalls", "–"); });
 
-  $("#st-tsbs b").textContent = "…";
+  setCount("tsbs", "…");
   nhtsaVehicle(v, model).then((nv) => {
     if (!live()) return;
     renderRatings(nv); renderInvestigations(nv); loadTsbs(v, nv);
@@ -377,7 +476,7 @@ async function fetchSafety(v, model) {
 
   firstHit("complaints/complaintsByVehicle")
     .then((list) => live() && renderComplaints(v, list))
-    .catch((e) => { if (!live()) return; $("#complaints").innerHTML = `<h2>Owner complaints</h2><p class="error">Couldn't load complaints (${esc(e.message)}).</p>`; $("#st-complaints b").textContent = "–"; });
+    .catch((e) => { if (!live()) return; $("#complaints").innerHTML = `<h2>Owner complaints</h2><p class="error">Couldn't load complaints (${esc(e.message)}).</p>`; setCount("complaints", "–"); });
 }
 
 const fmtDate = (s) => {
@@ -388,9 +487,8 @@ const fmtDate = (s) => {
 
 function renderRecalls(list) {
   const el = $("#recalls");
-  const st = $("#st-recalls");
-  st.querySelector("b").textContent = list.length;
-  st.classList.toggle("bad", list.length > 0);
+  setCount("recalls", list.length, list.length > 0);
+  glanceData.recalls = list; updateGlance();
   if (!list.length) { el.innerHTML = `<h2>Recalls</h2><p class="muted">No recalls listed for this year/make/model.</p>`; return; }
   list.sort((a, b) => fmtDate(b.ReportReceivedDate).localeCompare(fmtDate(a.ReportReceivedDate)));
   el.innerHTML = `<h2>Recalls</h2><ul class="list">${list.map((r) => `
@@ -409,7 +507,7 @@ function renderRecalls(list) {
 
 function renderComplaints(v, list) {
   const el = $("#complaints");
-  $("#st-complaints b").textContent = list.length;
+  setCount("complaints", list.length);
   if (!list.length) { el.innerHTML = `<h2>Owner complaints</h2><p class="muted">No complaints filed for this year/make/model.</p>`; return; }
 
   // Complaints carry a partial VIN (first 11 chars). Match positions 1–8 and 10–11
@@ -432,6 +530,7 @@ function renderComplaints(v, list) {
 
   const mined = minedParts(list);
   v.mined = mined; v.complaintCount = list.length;
+  glanceData.mined = mined; glanceData.complaints = list.length;
   renderMaint(v);
   let filter = null, onlySame = false, shown = 10, part = null;
   const draw = () => {
@@ -607,6 +706,8 @@ function renderInvestigations(nv) {
   const el = $("#investigations");
   const seen = new Set();
   const inv = (nv?.vehicles || []).flatMap((x) => x.safetyIssues?.investigations || []).filter((i) => !seen.has(i.nhtsaActionNumber) && seen.add(i.nhtsaActionNumber));
+  setCount("investigations", inv.length, inv.some((i) => !i.dateClosed || i.dateClosed === "None"));
+  glanceData.inv = inv; updateGlance();
   if (!inv.length) { el.innerHTML = `<h2>Defect investigations</h2><p class="small muted">No NHTSA defect investigations list this vehicle.</p>`; return; }
   const TYPE = { PE: "Preliminary evaluation", EA: "Engineering analysis", RQ: "Recall query", DP: "Defect petition", AQ: "Audit query", RP: "Recall petition" };
   inv.sort((a, b) => String(b.dateOpened).localeCompare(String(a.dateOpened)));
@@ -622,7 +723,7 @@ function renderInvestigations(nv) {
 async function loadTsbs(v, nv) {
   const el = $("#tsbs");
   const total = Math.max(0, ...(nv?.vehicles || []).map((x) => x.manufacturerCommunicationsCount || 0));
-  $("#st-tsbs b").textContent = nv ? total : "–";
+  setCount("tsbs", nv ? total : "–");
   if (!nv || !total) { el.innerHTML = `<h2>Service bulletins (TSBs)</h2><p class="small muted">No manufacturer communications on file with NHTSA.</p>`; return; }
   el.innerHTML = `<h2>Service bulletins (TSBs)</h2><div class="loading">Loading ${total} bulletins…</div>`;
   const url = `${NHTSA}/vehicles/byYmmt?modelYear=${v.year}&make=${encodeURIComponent(v.make)}&model=${encodeURIComponent(nv.model)}&productDetail=all&data=manufacturercommunications&max=1`;
@@ -729,11 +830,11 @@ function maintCtx(v) {
 function renderMaint(v) {
   const el = $("#maint");
   if (!el) return;
-  if (!v.raw) { el.innerHTML = `<h2>Maintenance & prevention</h2><p class="small muted">Look up by VIN to get an engine-specific oil schedule and preventive upgrades.</p>`; return; }
+  if (!v.raw) { glanceData.maint = null; el.innerHTML = `<h2>Maintenance & prevention</h2><p class="small muted">Look up by VIN to get an engine-specific oil schedule and preventive upgrades.</p>`; return; }
   const m = maintenancePlan(maintCtx(v));
   const mi = (n) => (n ? `${n.toLocaleString()} mi` : "—");
-  const open = store.get("maintOpen", true);
-  el.innerHTML = `<details class="item" ${open ? "open" : ""} id="maint-d"><summary><h2 style="display:inline">Maintenance & prevention</h2></summary><div class="body">
+  glanceData.maint = m; updateGlance();
+  el.innerHTML = `<h2>Maintenance & prevention</h2><div>
     <h3 style="margin-top:4px">Oil change interval</h3>
     <div class="oil-grid">
       <div class="oil-box"><div class="lbl">Manufacturer</div><b>${m.oem.miles ? `up to ${mi(m.oem.miles)}` : "See manual"}</b><div class="small muted">${esc(m.oem.text)}</div></div>
@@ -748,13 +849,12 @@ function renderMaint(v) {
         <div class="small muted">${esc(u.src)}</div></summary>
         <div class="body"><p><b>Why:</b> ${esc(u.why)}</p><p><b>When:</b> ${esc(u.when)}</p></div></details></li>`).join("")}</ul>
     <p class="small muted" style="margin:8px 0 0">${m.family ? `Matched on engine family: ${esc(m.family)}. ` : ""}Manufacturer intervals are typical US schedules for the brand — confirm in the owner's manual or oil-life monitor. Expert recommendations reflect independent-shop consensus and are general guidance, not a warranty requirement.</p>
-  </div></details>`;
-  $("#maint-d").addEventListener("toggle", (e) => store.set("maintOpen", e.target.open));
+  </div>`;
   $("#oil-tsb").addEventListener("click", () => {
     const q = $("#t-q");
     if (!q) return;
     q.value = "oil"; q.dispatchEvent(new Event("input"));
-    $("#tsbs").scrollIntoView({ behavior: "smooth", block: "start" });
+    openSection("tsbs");
   });
 }
 
@@ -978,17 +1078,37 @@ function bindRelated() {
   }));
 }
 
+// ---------- home: recent + saved vehicles ----------
+function renderHome() {
+  $("#vin-form").classList.remove("compact");
+  const g = store.get("garage", []), r = store.get("recent", []);
+  const seen = new Set(), list = [];
+  for (const x of [...r, ...g]) { const k = vKey(x); if (!seen.has(k)) { seen.add(k); list.push(x); } }
+  out.innerHTML = list.length
+    ? `<div class="card"><h2>Recent vehicles</h2><ul class="list home-list">${list.slice(0, 8).map((x) => `<li><button class="row-btn" data-k="${esc(vKey(x))}">
+        <span><b>${esc(vName(x))}</b>${g.some((s) => vKey(s) === vKey(x)) ? ` <span class="tag">Saved</span>` : ""}<span class="small muted" style="display:block">${esc(x.vin || "No VIN")}${x.trim ? " · " + esc(x.trim) : ""}</span></span><span class="chev" aria-hidden="true">›</span></button></li>`).join("")}</ul></div>`
+    : `<div class="card empty">Enter a VIN to see recalls, service bulletins, known problems, maintenance advice and specs for that vehicle.<br><br><button class="link" id="demo">Try a sample VIN</button></div>`;
+  $("#demo")?.addEventListener("click", () => { vinInput.value = "1HGCV1F35JA000000"; lookupVin("1HGCV1F35JA000000"); });
+  out.querySelectorAll(".home-list [data-k]").forEach((b) => b.addEventListener("click", () => {
+    const v = list.find((x) => vKey(x) === b.dataset.k);
+    if (v.vin) { vinInput.value = v.vin; lookupVin(v.vin); } else lookupYmm(v.year, v.make, v.model);
+  }));
+}
+
 // ---------- startup ----------
 (function init() {
+  // Sticky section strip sits exactly under the header, whatever its height (notch, font size).
+  const setTopH = () => document.documentElement.style.setProperty("--top-h", $(".top").getBoundingClientRect().height + "px");
+  setTopH();
+  addEventListener("resize", setTopH);
+  if ("ResizeObserver" in window) new ResizeObserver(setTopH).observe($(".top"));
   if (/Android/i.test(navigator.userAgent)) $("#vin-hint").textContent = "Tip: long-press the field and choose the camera / Google Lens option to read the VIN off the dash or door jamb.";
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("vin=")) { vinInput.value = h.slice(4); lookupVin(cleanVin(h.slice(4))); }
   else if (h.startsWith("ymm=")) { const [y, mk, md] = h.slice(4).split("|"); if (md) lookupYmm(y, mk, md); }
   else if (h.startsWith("code=")) { showTab("codes"); dtcInput.value = h.slice(5); searchDtc(h.slice(5)); }
   else {
-    const g = store.get("garage", []);
-    if (!g.length) out.innerHTML = `<div class="card empty">Enter a VIN to see specs, recalls, owner complaints, and your notes for that vehicle.<br><br><button class="link" id="demo">Try a sample VIN</button></div>`;
-    $("#demo")?.addEventListener("click", () => { vinInput.value = "1HGCV1F35JA000000"; lookupVin("1HGCV1F35JA000000"); });
+    renderHome();
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
