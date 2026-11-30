@@ -9,6 +9,7 @@ A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and
 - **Defect investigations**: open and closed NHTSA investigations (PE/EA/RQ/DP) with summaries
 - **Crash ratings**: NHTSA 5-star ratings for each body style
 - **Fuel economy and drivetrain**: EPA city/highway/combined MPG, transmission, drive, fuel grade, turbo / direct injection / stop-start / cylinder deactivation (fueleconomy.gov, matched by emissions test group)
+- **Maintenance & prevention**: the manufacturer's oil-change interval next to the independent-expert consensus, with the reasons when they differ (turbo, direct injection, cylinder deactivation, known engine issues). Also preventive upgrades and services, each with a priority, why and when. These come from known issues for the engine family, the drivetrain (CVT/DSG/automatic) and this vehicle's own complaint data (`js/maintenance.js`, curated, so always confirm against the owner's manual)
 - **Most-mentioned problems**: parts and symptoms counted from the owner complaint text (e.g. head gasket, sunroof, transmission). Tap one to read those complaints
 - **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
 - **Trouble codes**: about 9,500 generic OBD-II codes, each with its likely causes, symptoms, difficulty and labor hours, plus manufacturer-specific meanings (P1xxx etc.) for 16 make groups. The make is set automatically from the looked-up vehicle. Look up several codes at once or search by keyword
@@ -63,6 +64,7 @@ index.html            app shell
 css/app.css           styles (mobile-first, safe-area aware, dark mode)
 js/app.js             all app logic (vanilla JS module, no dependencies)
 js/engines.js         engine family / OEM engine-code rules
+js/maintenance.js     oil schedules (OEM vs expert) and preventive upgrade rules
 sw.js                 service worker (offline shell, cached code lookups)
 data/oem/             make-specific code meanings, split by prefix
 data/epa/             EPA certified configurations by model year (test group -> engine code)

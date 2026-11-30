@@ -1,5 +1,6 @@
 // Jess Car — free vehicle lookup for mechanics.
 import { engineInfo } from "./engines.js";
+import { maintenancePlan, PRIORITY } from "./maintenance.js";
 
 // Data: NHTSA vPIC (VIN decode), NHTSA recalls + complaints APIs, OBDex DTC dataset (CC0).
 
@@ -245,6 +246,7 @@ function renderVehicle(v) {
     </div>
     <div id="model-pick"></div>
     <div class="card" id="recalls"><h2>Recalls</h2><div class="loading">Loading…</div></div>
+    <div class="card" id="maint"></div>
     <div class="card" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading">Loading…</div></div>
     <div class="card" id="complaints"><h2>Owner complaints</h2><div class="loading">Loading…</div></div>
     <div class="card" id="investigations"><h2>Defect investigations</h2><div class="loading">Loading…</div></div>
@@ -260,6 +262,7 @@ function renderVehicle(v) {
   $("#codes-btn").addEventListener("click", () => { setCodeVehicle(v); showTab("codes"); dtcInput.focus(); });
   out.querySelectorAll("[data-jump]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $("#" + a.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
   renderNotes(v);
+  renderMaint(v);
   loadSafetyData(v);
   if (r) {
     const cur = out;
@@ -417,6 +420,8 @@ function renderComplaints(v, list) {
   const same = list.filter(sameConfig);
 
   const mined = minedParts(list);
+  v.mined = mined; v.complaintCount = list.length;
+  renderMaint(v);
   let filter = null, onlySame = false, shown = 25, part = null;
   const draw = () => {
     let rows = list;
@@ -692,6 +697,54 @@ function minedParts(list) {
   const counts = PARTS.map(([name, re]) => [name, re, list.reduce((n, c) => n + (re.test(c.summary || "") ? 1 : 0), 0)]);
   const min = Math.max(3, Math.round(list.length * 0.01));
   return counts.filter((x) => x[2] >= min).sort((a, b) => b[2] - a[2]).slice(0, 12);
+}
+
+// ---------- maintenance: oil schedule + preventive upgrades ----------
+function maintCtx(v) {
+  const r = v.raw || {};
+  const e = v.raw ? engineInfo(v.raw, makeGroup(v.make)) : null;
+  const family = e?.family || "";
+  const em = String(r.EngineModel || ""), other = String(r.OtherEngineInfo || "");
+  const turbo = r.Turbo === "Yes" || /TSI|TFSI|turbo|ecoboost|T-GDI|\bTDI\b|twin-turbo|biturbo/i.test(`${em} ${other} ${family}`);
+  const portAndDi = /port\/direct|port \+ direct/i.test(`${other} ${family}`) || /EcoBoost V6 Gen 2|Coyote V8 Gen [34]|A25A|M20A|2GR-FKS|V35A|T24A|EA888 Gen 3/.test(family);
+  const di = portAndDi || /direct|\bDI\b|GDI|TSI|TFSI|FSI|EcoBoost|EcoTec3|Skyactiv|Earth Dreams|L15B|K20C|FA20DIT|FA24|N20|N55|N63|B58|B46|B48|M274|M264|VQ35DD|VR30|Ecotec turbo|Gen V small-block/i.test(`${em} ${other} ${family}`);
+  const cylDeact = /AFM|Dynamic Fuel|EcoTec3 V8|Gen V small-block|Vortec Gen IV|VCM|MDS|Hemi/i.test(family);
+  return {
+    group: makeGroup(v.make), make: v.make, family, year: v.year, turbo, di, portAndDi, cylDeact,
+    diesel: /diesel/i.test(r.FuelTypePrimary || ""), trans: String(r.TransmissionStyle || ""), gears: r.TransmissionSpeeds,
+    mined: v.mined || [], complaints: v.complaintCount || 0,
+  };
+}
+function renderMaint(v) {
+  const el = $("#maint");
+  if (!el) return;
+  if (!v.raw) { el.innerHTML = `<h2>Maintenance & prevention</h2><p class="small muted">Look up by VIN to get an engine-specific oil schedule and preventive upgrades.</p>`; return; }
+  const m = maintenancePlan(maintCtx(v));
+  const mi = (n) => (n ? `${n.toLocaleString()} mi` : "—");
+  const open = store.get("maintOpen", true);
+  el.innerHTML = `<details class="item" ${open ? "open" : ""} id="maint-d"><summary><h2 style="display:inline">Maintenance & prevention</h2></summary><div class="body">
+    <h3 style="margin-top:4px">Oil change interval</h3>
+    <div class="oil-grid">
+      <div class="oil-box"><div class="lbl">Manufacturer</div><b>${m.oem.miles ? `up to ${mi(m.oem.miles)}` : "See manual"}</b><div class="small muted">${esc(m.oem.text)}</div></div>
+      <div class="oil-box ${m.differs ? "diff" : ""}"><div class="lbl">Expert consensus</div><b>${m.expert ? `every ${mi(m.expert)}` : "Follow OEM"}</b><div class="small muted">${m.differs ? "Shorter than the manufacturer's interval" : "Same as the manufacturer's interval"}</div></div>
+    </div>
+    <p class="small" style="margin:8px 0 4px"><b>Oil:</b> ${esc(m.oem.oil)}</p>
+    <div class="small"><b>${m.differs ? "Why experts go shorter" : "Notes"}:</b><ul class="why">${m.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
+    <p class="small muted" style="margin:4px 0 0">Severe service (towing, short trips in the cold, lots of idling, dust) — use the severe schedule, typically about half the normal interval. <button class="link small" id="oil-tsb" type="button">Search TSBs for "oil" ›</button></p>
+    <h3>Preventive upgrades & services</h3>
+    <ul class="list ups">${m.upgrades.map((u) => `<li><details class="item"><summary>
+        <span class="tag ${PRIORITY[u.p][0]}">${PRIORITY[u.p][1]}</span><b>${esc(u.t)}</b>
+        <div class="small muted">${esc(u.src)}</div></summary>
+        <div class="body"><p><b>Why:</b> ${esc(u.why)}</p><p><b>When:</b> ${esc(u.when)}</p></div></details></li>`).join("")}</ul>
+    <p class="small muted" style="margin:8px 0 0">${m.family ? `Matched on engine family: ${esc(m.family)}. ` : ""}Manufacturer intervals are typical US schedules for the brand — confirm in the owner's manual or oil-life monitor. Expert recommendations reflect independent-shop consensus and are general guidance, not a warranty requirement.</p>
+  </div></details>`;
+  $("#maint-d").addEventListener("toggle", (e) => store.set("maintOpen", e.target.open));
+  $("#oil-tsb").addEventListener("click", () => {
+    const q = $("#t-q");
+    if (!q) return;
+    q.value = "oil"; q.dispatchEvent(new Event("input"));
+    $("#tsbs").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 }
 
 // ---------- notes / fixes (per vehicle, local only) ----------
