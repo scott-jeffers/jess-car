@@ -1,4 +1,6 @@
 // Jess Car — free vehicle lookup for mechanics.
+import { engineInfo } from "./engines.js";
+
 // Data: NHTSA vPIC (VIN decode), NHTSA recalls + complaints APIs, OBDex DTC dataset (CC0).
 
 const VPIC = "https://vpic.nhtsa.dot.gov/api/vehicles";
@@ -122,7 +124,7 @@ function lookupYmm(year, make, model) {
 const vKey = (v) => v.vin || `${v.year}|${v.make}|${v.model}`;
 const vName = (v) => `${v.year} ${title(v.make)} ${v.model || ""}`.trim();
 
-function specRows(r) {
+function specRows(r, v) {
   if (!r) return "";
   const eng = [
     r.DisplacementL && `${(+r.DisplacementL).toFixed(1)}L`,
@@ -135,7 +137,7 @@ function specRows(r) {
   const plant = [r.PlantCity && title(r.PlantCity), r.PlantState && title(r.PlantState), r.PlantCountry && title(r.PlantCountry.replace(/\s*\(.*\)/, ""))].filter(Boolean).join(", ");
   const rows = [
     ["Engine", eng],
-    ["Engine code", r.EngineModel],
+    ["Engine (as listed)", r.EngineModel],
     ["Transmission", trans],
     ["Drive", r.DriveType],
     ["Body", [r.BodyClass, r.Doors && `${r.Doors} door`].filter(Boolean).join(", ")],
@@ -150,6 +152,48 @@ function specRows(r) {
     ["Manufacturer", r.Manufacturer],
   ].filter(([, val]) => val && val !== "Not Applicable");
   return `<dl class="specs">${rows.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join("")}</dl>`;
+}
+
+// Manufacturer engine detail: family/generation + OEM engine code(s)
+function engineBlock(v) {
+  const e = v.raw ? engineInfo(v.raw, makeGroup(v.make)) : null;
+  const confirmed = store.get("engcode:" + vKey(v), "");
+  if (!e && !confirmed) return "";
+  const vinCodes = e?.codes.filter((c) => c.src === "vin") || [];
+  const likely = e?.codes.filter((c) => c.src === "likely") || [];
+  const codeHtml = confirmed
+    ? `<b>${esc(confirmed)}</b> <span class="tag good">Confirmed by you</span>`
+    : vinCodes.length
+      ? vinCodes.map((c) => `<b>${esc(c.code)}</b>${c.kind ? ` <span class="small muted">(${esc(c.kind)})</span>` : ""}`).join(", ") + ` <span class="tag good">From VIN</span>`
+      : likely.length
+        ? `<b>${esc(likely[0].code)}</b>${likely.length > 1 ? ` <span class="small muted">or ${likely.slice(1).map((c) => esc(c.code)).join(" / ")}</span>` : ""} <span class="tag warn">Likely</span>`
+        : `<span class="muted">Not decoded</span>`;
+  const rows = [
+    ["Family", e?.family && esc(e.family)],
+    ["OEM engine code", codeHtml],
+    ["Sales code", e?.salesCode && esc(e.salesCode)],
+    ["Emissions test group", e?.testGroup && `<span class="vin-mono" style="color:inherit">${esc(e.testGroup)}</span>`],
+    ["Fuel system", e?.fuelSystem && esc(e.fuelSystem)],
+  ].filter(([, x]) => x);
+  return `<div class="eng-block">
+    <div class="lbl">Manufacturer engine</div>
+    <dl class="specs" style="margin-top:6px">${rows.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join("")}</dl>
+    ${e?.note ? `<p class="small muted" style="margin:6px 0 0">${esc(e.note)}</p>` : ""}
+    ${!confirmed && !vinCodes.length && likely.length ? `<p class="small muted" style="margin:6px 0 0">"Likely" codes come from year/model/engine rules, not the VIN itself. Confirm on the engine label or vehicle data sticker (VW/Audi: spare-wheel well).</p>` : ""}
+    <form class="row eng-form" style="margin-top:8px">
+      <input class="eng-input" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="${confirmed ? "Change engine code" : "Enter code from the label"}" value="">
+      <button class="primary" type="submit">${confirmed ? "Update" : "Save"}</button>
+    </form>
+    ${confirmed ? `<button class="link eng-clear small" type="button">Clear confirmed code</button>` : ""}
+  </div>`;
+}
+function engineSummary(v) {
+  const e = v.raw ? engineInfo(v.raw, makeGroup(v.make)) : null;
+  const confirmed = store.get("engcode:" + vKey(v), "");
+  const code = confirmed || e?.codes[0]?.code || "";
+  const first = v.raw?.EngineModel && !/^L[A-Z0-9]{2}\b/.test(v.raw.EngineModel) ? v.raw.EngineModel : v.raw?.DisplacementL ? `${(+v.raw.DisplacementL).toFixed(1)}L` : "";
+  const fam = (e?.family || "").replace(/\s*\(([^)]*)\)/, (m, g) => (first && g.includes(first) ? "" : m));
+  return [first, fam, code].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · ");
 }
 
 function renderVehicle(v) {
@@ -167,7 +211,8 @@ function renderVehicle(v) {
       </div>
       ${v.vin && !v.checkOk ? `<p class="hint"><span class="tag warn">Check digit</span>The 9th character doesn't validate. Normal for non-North-American VINs; otherwise re-check for a typo.</p>` : ""}
       ${r?.ErrorCode && !/^0/.test(r.ErrorCode) && v.checkOk ? `<p class="hint">${esc(r.ErrorText)}</p>` : ""}
-      ${r ? `<details class="item"><summary><b>Specs</b></summary><div class="body">${specRows(r)}</div></details>` : ""}
+      ${r && engineSummary(v) ? `<div class="eng-sum">${esc(engineSummary(v))}</div>` : ""}
+      ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs</b></summary><div class="body">${engineBlock(v)}${specRows(r, v)}</div></details>` : ""}
       <button id="codes-btn" class="wide" style="margin-top:12px">Look up trouble codes for this ${esc(title(v.make))} →</button>
     </div>
     <div class="stats">
@@ -183,6 +228,15 @@ function renderVehicle(v) {
   `;
   $("#save-btn").addEventListener("click", () => { toggleSave(v); renderVehicle(v); });
   setCodeVehicle(v);
+  $("#specs-d")?.addEventListener("toggle", (e) => store.set("specsOpen", e.target.open));
+  out.querySelector(".eng-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = out.querySelector(".eng-input").value.toUpperCase().replace(/[^A-Z0-9 -]/g, "").trim();
+    if (!code) return;
+    store.set("engcode:" + vKey(v), code);
+    renderVehicle(v);
+  });
+  out.querySelector(".eng-clear")?.addEventListener("click", () => { store.set("engcode:" + vKey(v), ""); renderVehicle(v); });
   $("#codes-btn").addEventListener("click", () => { setCodeVehicle(v); showTab("codes"); dtcInput.focus(); });
   renderNotes(v);
   loadSafetyData(v);

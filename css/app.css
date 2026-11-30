@@ -174,3 +174,7 @@ a { color: var(--accent); }
 .mfr-box.none { border-style: dashed; border-color: var(--line); background: none; }
 .mfr-box.none .lbl { color: var(--muted); }
 details.others { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+
+.eng-sum { margin-top: 8px; font-weight: 600; font-size: 14px; color: var(--accent); }
+.eng-block { background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.eng-block dl.specs { margin-top: 6px; }
