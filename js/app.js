@@ -520,6 +520,8 @@ async function fuelLookup(v) {
   if (cyl) { const o = opts.filter((x) => { const m = x.text.match(/(\d+) cyl/); return !m || +m[1] === cyl; }); if (o.length) opts = o; }
   if (/manual/i.test(r.TransmissionStyle || "")) { const o = opts.filter((x) => /^Man/i.test(x.text)); if (o.length) opts = o; }
   else if (r.TransmissionStyle) { const o = opts.filter((x) => !/^Man/i.test(x.text)); if (o.length) opts = o; }
+  const spd = +r.TransmissionSpeeds || 0;
+  if (spd) { const o = opts.filter((x) => new RegExp(`(\\D|^)${spd}(-spd|\\))`).test(x.text)); if (o.length) opts = o; }
   opts = opts.slice(0, 8);
   const details = (await Promise.all(opts.map((o) => getJSON(`${FE}/${o.value}`).catch(() => null)))).filter(Boolean);
   if (!details.length) return null;
