@@ -178,3 +178,15 @@ details.others { margin-top: 12px; border-top: 1px solid var(--line); padding-to
 .eng-sum { margin-top: 8px; font-weight: 600; font-size: 14px; color: var(--accent); }
 .eng-block { background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
 .eng-block dl.specs { margin-top: 6px; }
+
+a.stat { color: inherit; text-decoration: none; }
+.mpg { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; margin: 4px 0 8px; }
+.mpg div { background: var(--bg); border-radius: 10px; padding: 8px; text-align: center; }
+.mpg b { display: block; font-size: 24px; }
+.mpg span { font-size: 12px; color: var(--muted); }
+.stars { color: #f59e0b; letter-spacing: 1px; font-size: 16px; }
+.stars .off { color: var(--line); }
+.rating-row + .rating-row { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.doc-link { display: inline-block; margin: 4px 10px 4px 0; padding: 8px 12px; border-radius: 10px; background: var(--chip); color: var(--accent); font-weight: 600; text-decoration: none; }
+.chip.part b { margin-left: 2px; }
+#t-count { margin-top: 6px; }

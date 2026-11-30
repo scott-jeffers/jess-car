@@ -3,8 +3,13 @@
 A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and get:
 
 - **Decoded specs**: engine, transmission, drive, trim, GVWR, plant and more (NHTSA vPIC)
-- **Manufacturer engine**: engine family and generation (e.g. EA888 Gen 3, 5.3L Gen V L84, 3.6L Pentastar) and the OEM engine code. Codes decoded from the VIN (GM RPO, Toyota, Chrysler sales code, emissions test group) are marked **From VIN**. Codes from curated rules in `js/engines.js` are marked **Likely**. You can save the confirmed code from the engine label
+- **Manufacturer engine**: engine family and generation (e.g. EA888 Gen 3, 5.3L Gen V L84, 3.6L Pentastar) and the OEM engine code. Codes decoded from the VIN (GM RPO, Toyota, Chrysler sales code) are marked **From VIN**. Codes from EPA certification records for the VIN's emissions test group (VW/Audi, Hyundai/Kia, BMW/Mini, Mercedes) are marked **EPA cert · VIN**. Codes from curated rules in `js/engines.js` are marked **Likely**. You can save the confirmed code from the engine label
 - **Recalls**: with "park it" / "park outside" / over-the-air flags (NHTSA)
+- **Service bulletins (TSBs)**: every manufacturer communication filed with NHTSA. Search them and filter by system, and tap one to open the bulletin PDF
+- **Defect investigations**: open and closed NHTSA investigations (PE/EA/RQ/DP) with summaries
+- **Crash ratings**: NHTSA 5-star ratings for each body style
+- **Fuel economy and drivetrain**: EPA city/highway/combined MPG, transmission, drive, fuel grade, turbo / direct injection / stop-start / cylinder deactivation (fueleconomy.gov, matched by emissions test group)
+- **Most-mentioned problems**: parts and symptoms counted from the owner complaint text (e.g. head gasket, sunroof, transmission). Tap one to read those complaints
 - **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
 - **Trouble codes**: about 9,500 generic OBD-II codes, each with its likely causes, symptoms, difficulty and labor hours, plus manufacturer-specific meanings (P1xxx etc.) for 16 make groups. The make is set automatically from the looked-up vehicle. Look up several codes at once or search by keyword
 - **Garage and notes**: save vehicles and log fixes. Everything stays on the device (localStorage)
@@ -29,6 +34,9 @@ python3 -m http.server 8000
 | [NHTSA vPIC](https://vpic.nhtsa.dot.gov/api/) | VIN decoding, model lists | US government, public |
 | [NHTSA recalls & complaints](https://www.nhtsa.gov/nhtsa-datasets-and-apis) | Recalls, owner complaints | US government, public |
 | [OBDex](https://github.com/foerbsnavi/OBDex) | Generic trouble-code definitions (`data/dtc/`) | CC0 |
+| [NHTSA vehicle API](https://www.nhtsa.gov/nhtsa-datasets-and-apis) | TSBs / manufacturer communications, investigations, crash ratings | US government, public |
+| [EPA Test Car List](https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy) | OEM engine code by emissions test group (`data/epa/`) | US government, public |
+| [fueleconomy.gov API](https://www.fueleconomy.gov/feg/ws/) | MPG, drivetrain, engine features | US government, public |
 | [Wal33D/dtc-database](https://github.com/Wal33D/dtc-database) | Manufacturer-specific code meanings (`data/oem/`) | MIT (see `data/oem/LICENSE`) |
 
 NHTSA lists recalls by year, make and model, not by individual VIN. To confirm an open recall for a specific vehicle, check nhtsa.gov/recalls or ask the manufacturer.
@@ -42,6 +50,10 @@ python3 tools/build_dtc.py /tmp/obdex
 
 git clone --depth 1 https://github.com/Wal33D/dtc-database /tmp/dtcdb
 python3 tools/build_oem.py /tmp/dtcdb
+
+# EPA test car lists (download the yearly files from the EPA page above into /tmp/epa)
+pip install openpyxl
+python3 tools/build_epa.py /tmp/epa
 ```
 
 ## Layout
@@ -53,6 +65,7 @@ js/app.js             all app logic (vanilla JS module, no dependencies)
 js/engines.js         engine family / OEM engine-code rules
 sw.js                 service worker (offline shell, cached code lookups)
 data/oem/             make-specific code meanings, split by prefix
+data/epa/             EPA certified configurations by model year (test group -> engine code)
 data/dtc/             trouble-code JSON, split by prefix (P04.json, ...) + index.json
 tools/build_dtc.py    builds data/dtc from OBDex
 ```

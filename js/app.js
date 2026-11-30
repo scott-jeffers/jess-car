@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchJSON(url, tries = 2) {
   for (let i = 0; ; i++) {
     let r;
-    try { r = await fetch(url); } catch (e) { if (i + 1 >= tries) throw e; await sleep(700); continue; }
+    try { r = await fetch(url, /fueleconomy\.gov/.test(url) ? { headers: { Accept: "application/json" } } : undefined); } catch (e) { if (i + 1 >= tries) throw e; await sleep(700); continue; }
     if (r.ok) return r.json();
     const err = Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
     if (i + 1 >= tries) throw err;
@@ -158,11 +158,15 @@ function specRows(r, v) {
 function engineBlock(v) {
   const e = v.raw ? engineInfo(v.raw, makeGroup(v.make)) : null;
   const confirmed = store.get("engcode:" + vKey(v), "");
-  if (!e && !confirmed) return "";
+  if (!e && !confirmed && !v.epa) return "";
   const vinCodes = e?.codes.filter((c) => c.src === "vin") || [];
   const likely = e?.codes.filter((c) => c.src === "likely") || [];
+  const epa = v.epa;
+  const epaCodes = epa?.codes || [];
   const codeHtml = confirmed
     ? `<b>${esc(confirmed)}</b> <span class="tag good">Confirmed by you</span>`
+    : epaCodes.length
+      ? `<b>${esc(epaCodes[0])}</b>${epaCodes.length > 1 ? ` <span class="small muted">or ${epaCodes.slice(1).map(esc).join(" / ")}</span>` : ""} <span class="tag ${epa.src === "tg" ? "good" : "warn"}">${epa.src === "tg" ? "EPA cert · VIN" : "EPA cert · likely"}</span>`
     : vinCodes.length
       ? vinCodes.map((c) => `<b>${esc(c.code)}</b>${c.kind ? ` <span class="small muted">(${esc(c.kind)})</span>` : ""}`).join(", ") + ` <span class="tag good">From VIN</span>`
       : likely.length
@@ -174,12 +178,14 @@ function engineBlock(v) {
     ["Sales code", e?.salesCode && esc(e.salesCode)],
     ["Emissions test group", e?.testGroup && `<span class="vin-mono" style="color:inherit">${esc(e.testGroup)}</span>`],
     ["Fuel system", e?.fuelSystem && esc(e.fuelSystem)],
+    ["Certified as", epa?.configs?.length ? epa.configs.slice(0, 4).map((x) => esc([x[4] && `${x[4]} hp`, x[8] && `${x[8]}-spd`, String(x[7] || "").replace(/\s*\(.*\)/, ""), x[9]].filter(Boolean).join(", "))).join("<br>") : ""],
   ].filter(([, x]) => x);
   return `<div class="eng-block">
     <div class="lbl">Manufacturer engine</div>
     <dl class="specs" style="margin-top:6px">${rows.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join("")}</dl>
     ${e?.note ? `<p class="small muted" style="margin:6px 0 0">${esc(e.note)}</p>` : ""}
-    ${!confirmed && !vinCodes.length && likely.length ? `<p class="small muted" style="margin:6px 0 0">"Likely" codes come from year/model/engine rules, not the VIN itself. Confirm on the engine label or vehicle data sticker (VW/Audi: spare-wheel well).</p>` : ""}
+    ${epaCodes.length && !confirmed ? `<p class="small muted" style="margin:6px 0 0">${epa.src === "tg" ? "From EPA certification records for this VIN's emissions test group" : "From EPA certification records for this year/model/engine"}${epaCodes.length > 1 ? " — more than one code was certified, so check the label" : ""}.</p>` : ""}
+    ${!confirmed && !epaCodes.length && !vinCodes.length && likely.length ? `<p class="small muted" style="margin:6px 0 0">"Likely" codes come from year/model/engine rules, not the VIN itself. Confirm on the engine label or vehicle data sticker (VW/Audi: spare-wheel well).</p>` : ""}
     <form class="row eng-form" style="margin-top:8px">
       <input class="eng-input" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="${confirmed ? "Change engine code" : "Enter code from the label"}" value="">
       <button class="primary" type="submit">${confirmed ? "Update" : "Save"}</button>
@@ -190,10 +196,27 @@ function engineBlock(v) {
 function engineSummary(v) {
   const e = v.raw ? engineInfo(v.raw, makeGroup(v.make)) : null;
   const confirmed = store.get("engcode:" + vKey(v), "");
-  const code = confirmed || e?.codes[0]?.code || "";
+  const code = confirmed || v.epa?.codes?.[0] || e?.codes[0]?.code || "";
   const first = v.raw?.EngineModel && !/^L[A-Z0-9]{2}\b/.test(v.raw.EngineModel) ? v.raw.EngineModel : v.raw?.DisplacementL ? `${(+v.raw.DisplacementL).toFixed(1)}L` : "";
   const fam = (e?.family || "").replace(/\s*\(([^)]*)\)/, (m, g) => (first && g.includes(first) ? "" : m));
   return [first, fam, code].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · ");
+}
+
+function bindEngine(v) {
+  out.querySelector(".eng-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = out.querySelector(".eng-input").value.toUpperCase().replace(/[^A-Z0-9 -]/g, "").trim();
+    if (!code) return;
+    store.set("engcode:" + vKey(v), code);
+    renderEngine(v);
+  });
+  out.querySelector(".eng-clear")?.addEventListener("click", () => { store.set("engcode:" + vKey(v), ""); renderEngine(v); });
+}
+function renderEngine(v) {
+  const w = $("#eng-wrap"), sEl = $("#eng-sum");
+  if (w) w.innerHTML = engineBlock(v);
+  if (sEl) sEl.textContent = engineSummary(v);
+  bindEngine(v);
 }
 
 function renderVehicle(v) {
@@ -211,35 +234,38 @@ function renderVehicle(v) {
       </div>
       ${v.vin && !v.checkOk ? `<p class="hint"><span class="tag warn">Check digit</span>The 9th character doesn't validate. Normal for non-North-American VINs; otherwise re-check for a typo.</p>` : ""}
       ${r?.ErrorCode && !/^0/.test(r.ErrorCode) && v.checkOk ? `<p class="hint">${esc(r.ErrorText)}</p>` : ""}
-      ${r && engineSummary(v) ? `<div class="eng-sum">${esc(engineSummary(v))}</div>` : ""}
-      ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs</b></summary><div class="body">${engineBlock(v)}${specRows(r, v)}</div></details>` : ""}
+      <div class="eng-sum" id="eng-sum">${r ? esc(engineSummary(v)) : ""}</div>
+      ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs</b></summary><div class="body"><div id="eng-wrap">${engineBlock(v)}</div>${specRows(r, v)}</div></details>` : ""}
       <button id="codes-btn" class="wide" style="margin-top:12px">Look up trouble codes for this ${esc(title(v.make))} →</button>
     </div>
     <div class="stats">
-      <div class="stat" id="st-recalls"><b>…</b><span>Recalls</span></div>
-      <div class="stat" id="st-complaints"><b>…</b><span>Complaints</span></div>
-      <div class="stat" id="st-notes"><b>${notesFor(v).length}</b><span>Your notes</span></div>
+      <a class="stat" href="#" data-jump="recalls" id="st-recalls"><b>…</b><span>Recalls</span></a>
+      <a class="stat" href="#" data-jump="tsbs" id="st-tsbs"><b>…</b><span>TSBs</span></a>
+      <a class="stat" href="#" data-jump="complaints" id="st-complaints"><b>…</b><span>Complaints</span></a>
     </div>
     <div id="model-pick"></div>
     <div class="card" id="recalls"><h2>Recalls</h2><div class="loading">Loading…</div></div>
+    <div class="card" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading">Loading…</div></div>
     <div class="card" id="complaints"><h2>Owner complaints</h2><div class="loading">Loading…</div></div>
+    <div class="card" id="investigations"><h2>Defect investigations</h2><div class="loading">Loading…</div></div>
+    ${r ? `<div class="card" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading">Loading…</div></div>` : ""}
+    <div class="card" id="ratings"><h2>Crash test ratings</h2><div class="loading">Loading…</div></div>
     <div class="card" id="notes"></div>
-    <p class="footer-note">Recall and complaint data from NHTSA, listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>
+    <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>
   `;
   $("#save-btn").addEventListener("click", () => { toggleSave(v); renderVehicle(v); });
   setCodeVehicle(v);
   $("#specs-d")?.addEventListener("toggle", (e) => store.set("specsOpen", e.target.open));
-  out.querySelector(".eng-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const code = out.querySelector(".eng-input").value.toUpperCase().replace(/[^A-Z0-9 -]/g, "").trim();
-    if (!code) return;
-    store.set("engcode:" + vKey(v), code);
-    renderVehicle(v);
-  });
-  out.querySelector(".eng-clear")?.addEventListener("click", () => { store.set("engcode:" + vKey(v), ""); renderVehicle(v); });
+  bindEngine(v);
   $("#codes-btn").addEventListener("click", () => { setCodeVehicle(v); showTab("codes"); dtcInput.focus(); });
+  out.querySelectorAll("[data-jump]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $("#" + a.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
   renderNotes(v);
   loadSafetyData(v);
+  if (r) {
+    const cur = out;
+    fuelLookup(v).then((f) => cur === out && renderFuel(v, f)).catch(() => renderFuel(v, null));
+    if (!v.epa) epaLookup(v).then((e) => { if (e && $("#specs-d")) { v.epa = e; renderEngine(v); } }).catch(() => {});
+  }
 }
 
 // NHTSA's recall/complaint data often names models differently from the VIN decoder
@@ -258,8 +284,17 @@ function candidateNames(v) {
   return [...new Set(out.map((x) => x.trim()).filter(Boolean))].slice(0, 6);
 }
 
+// Single-word fallbacks, most specific (last) word first: "Golf Alltrack" -> "Alltrack", "Golf".
+// Only used when no full-name spelling returns data.
+const fallbackNames = (v) => String(v.model || "").split(/[\s-]+/).filter((w) => w.length > 3 && norm(w) !== norm(v.model)).reverse();
+
 async function modelOptions(v) {
-  const cands = candidateNames(v);
+  const primary = await modelOptionsFor(v, candidateNames(v));
+  if (primary) return primary;
+  const fb = fallbackNames(v);
+  return (fb.length && (await modelOptionsFor(v, fb))) || [candidateNames(v)[0]];
+}
+async function modelOptionsFor(v, cands) {
   const recallSets = await Promise.all(cands.map((c) => nhtsaList(`${NHTSA}/recalls/recallsByVehicle?${safetyQ(v, c)}`).catch(() => [])));
   const hits = cands.map((c, i) => [c, recallSets[i].length]).filter(([, n]) => n > 0);
   if (!hits.length) {
@@ -268,7 +303,7 @@ async function modelOptions(v) {
       const comp = await nhtsaList(`${NHTSA}/complaints/complaintsByVehicle?${safetyQ(v, c)}`).catch(() => []);
       if (comp.length) return [c];
     }
-    return [cands[0]];
+    return null;
   }
   hits.sort((a, b) => b[1] - a[1] || cands.indexOf(a[0]) - cands.indexOf(b[0]));
   // Drop spellings that return the same recall set as a better one
@@ -303,17 +338,30 @@ async function loadSafetyData(v) {
 }
 
 async function fetchSafety(v, model) {
-  const q = safetyQ(v, model);
   $("#recalls").innerHTML = `<h2>Recalls</h2><div class="loading">Loading…</div>`;
   $("#complaints").innerHTML = `<h2>Owner complaints</h2><div class="loading">Loading…</div>`;
   $("#st-recalls b").textContent = "…";
   $("#st-complaints b").textContent = "…";
 
-  nhtsaList(`${NHTSA}/recalls/recallsByVehicle?${q}`)
+  // NHTSA can file recalls and complaints for one vehicle under different names
+  // (2017 VW: recalls under "GOLF ALLTRACK", complaints under "ALLTRACK"), so each
+  // list falls back through the other spellings when the chosen one is empty.
+  const names = [...new Set([model, ...candidateNames(v), ...fallbackNames(v)])];
+  const firstHit = async (path) => {
+    for (const n of names) { const l = await nhtsaList(`${NHTSA}/${path}?${safetyQ(v, n)}`); if (l.length) return l; }
+    return [];
+  };
+  firstHit("recalls/recallsByVehicle")
     .then(renderRecalls)
     .catch((e) => { $("#recalls").innerHTML = `<h2>Recalls</h2><p class="error">Couldn't load recalls (${esc(e.message)}).</p>`; $("#st-recalls b").textContent = "–"; });
 
-  nhtsaList(`${NHTSA}/complaints/complaintsByVehicle?${q}`)
+  $("#st-tsbs b").textContent = "…";
+  nhtsaVehicle(v, model).then((nv) => {
+    if (!$("#ratings")) return;
+    renderRatings(nv); renderInvestigations(nv); loadTsbs(v, nv);
+  }).catch(() => { renderRatings(null); renderInvestigations(null); loadTsbs(v, null); });
+
+  firstHit("complaints/complaintsByVehicle")
     .then((list) => renderComplaints(v, list))
     .catch((e) => { $("#complaints").innerHTML = `<h2>Owner complaints</h2><p class="error">Couldn't load complaints (${esc(e.message)}).</p>`; $("#st-complaints b").textContent = "–"; });
 }
@@ -368,9 +416,11 @@ function renderComplaints(v, list) {
   const crashes = list.filter((c) => c.crash).length, fires = list.filter((c) => c.fire).length;
   const same = list.filter(sameConfig);
 
-  let filter = null, onlySame = false, shown = 25;
+  const mined = minedParts(list);
+  let filter = null, onlySame = false, shown = 25, part = null;
   const draw = () => {
     let rows = list;
+    if (part) { const re = mined.find((m) => m[0] === part)?.[1]; if (re) rows = rows.filter((c) => re.test(c.summary || "")); }
     if (filter) rows = rows.filter((c) => String(c.components || "").split(",").map((s) => s.trim()).includes(filter));
     if (onlySame) rows = rows.filter(sameConfig);
     rows = [...rows].sort((a, b) => new Date(b.dateComplaintFiled) - new Date(a.dateComplaintFiled));
@@ -384,19 +434,262 @@ function renderComplaints(v, list) {
     $("#c-more").style.display = rows.length > shown ? "" : "none";
     $("#c-more").textContent = `Show more (${rows.length - shown} left)`;
     el.querySelectorAll(".comp").forEach((b) => b.classList.toggle("on", b.dataset.c === filter));
+    el.querySelectorAll(".part").forEach((b) => b.classList.toggle("on", b.dataset.p === part));
+    $("#c-count").textContent = filter || part || onlySame ? `Showing ${rows.length} of ${list.length}` : "";
   };
 
   el.innerHTML = `<h2>Owner complaints</h2>
-    <p class="small muted">${list.length} filed${crashes ? ` · ${crashes} crash` : ""}${fires ? ` · ${fires} fire` : ""}${pat ? ` · ${same.length} from same-config VINs` : ""}. Tap a system to filter.</p>
+    <p class="small muted">${list.length} filed${crashes ? ` · ${crashes} crash` : ""}${fires ? ` · ${fires} fire` : ""}${pat ? ` · ${same.length} from same-config VINs` : ""}. </p>
+    ${mined.length ? `<h3>Most-mentioned problems</h3><p class="small muted" style="margin:0 0 4px">Counted from the complaint text. Tap to read them.</p>
+      <div class="chips">${mined.map(([k, , n]) => `<button class="chip part" data-p="${esc(k)}">${esc(k)} <b>${n}</b></button>`).join("")}</div><h3>By system</h3>` : ""}
     <div>${top.map(([k, n]) => `<button class="comp bar chip" data-c="${esc(k)}" style="display:grid;width:100%;border-radius:10px;margin:4px 0;text-align:left">
       <span>${esc(title(k))}</span><b>${n}</b><div class="track"><div class="fill" style="width:${(n / max) * 100}%"></div></div></button>`).join("")}</div>
     ${pat && same.length ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin:10px 0 0;font-weight:500"><input type="checkbox" id="c-same"> Only same-configuration VINs</label>` : ""}
-    <ul class="list" id="c-list" style="margin-top:8px"></ul>
+    <div class="small muted" id="c-count" style="margin-top:8px"></div>
+    <ul class="list" id="c-list" style="margin-top:4px"></ul>
     <button class="link" id="c-more"></button>`;
+  el.querySelectorAll(".part").forEach((b) => b.addEventListener("click", () => { part = part === b.dataset.p ? null : b.dataset.p; shown = 25; draw(); }));
   el.querySelectorAll(".comp").forEach((b) => b.addEventListener("click", () => { filter = filter === b.dataset.c ? null : b.dataset.c; shown = 25; draw(); }));
   $("#c-same")?.addEventListener("change", (e) => { onlySame = e.target.checked; shown = 25; draw(); });
   $("#c-more").addEventListener("click", () => { shown += 25; draw(); });
   draw();
+}
+
+// ---------- EPA certification: OEM engine code from the emissions test group ----------
+// data/epa/<year>.json rows: [testGroup, make, model, displ, hp, cyl, engineCode, trans, gears, drive]
+function epaEngineCode(make, raw) {
+  const m = norm(make), s = String(raw || "").toUpperCase().trim();
+  if (/^(VOLKSWAGEN|AUDI|PORSCHE|BENTLEY|LAMBORGHINI|BUGATTI)$/.test(m)) return (s.match(/^([A-Z]{3,4})(?:-|$)/) || [])[1] || null;
+  if (/^(HYUNDAI|KIA|GENESIS)$/.test(m)) return (s.match(/^(G\d[A-Z]{2})/) || [])[1] || null;
+  if (/^(BMW|MINI|ROLLSROYCE)$/.test(m)) { for (const t of s.split(/[-\s]/)) { const x = t.match(/^([NBS]\d{2}[A-Z]?)/); if (x) return x[1]; } return null; }
+  if (m.startsWith("MERCEDES") || m === "SMART") return (s.match(/^(M\d{3})/) || [])[1] || null;
+  if (m === "FERRARI") { const x = s.match(/^F ?(\d{3})/); return x ? "F" + x[1] : null; }
+  return null;
+}
+const testGroupOf = (r) => (String(r?.OtherEngineInfo || "").match(/Test Group:\s*([A-Z0-9.]+)/i) || [])[1]?.toUpperCase() || "";
+
+async function epaLookup(v) {
+  const r = v.raw;
+  if (!r) return null;
+  const rows = await getJSON(`data/epa/${v.year}.json`).catch(() => null);
+  if (!rows) return null;
+  const tg = testGroupOf(r);
+  const mk = norm(v.make), md = norm(v.model), disp = +r.DisplacementL || 0;
+  const sameMake = (x) => { const n = norm(x[1]); return n === mk || (mk.startsWith("MERCEDES") && n.startsWith("MERCEDES")); };
+  const modelMatch = (x) => { const n = norm(x[2]).replace(/^(AUDI|VOLKSWAGEN|VW)/, ""); return n.includes(md) || (md.includes(n) && n.length > 2); };
+  let src = "tg";
+  let pool = tg ? rows.filter((x) => x[0] === tg) : [];
+  const exact = pool.filter((x) => sameMake(x) && modelMatch(x));
+  if (exact.length) pool = exact;
+  else if (pool.length) pool = pool.filter(sameMake).length ? pool.filter(sameMake) : pool;
+  if (!pool.length) {
+    src = "model";
+    pool = rows.filter((x) => sameMake(x) && modelMatch(x) && (!disp || Math.abs((x[3] || 0) - disp) < 0.15));
+  }
+  if (!pool.length) return null;
+  const ts = String(r.TransmissionStyle || "");
+  if (/manual/i.test(ts)) { const p = pool.filter((x) => /^manual/i.test(x[7])); if (p.length) pool = p; }
+  else if (ts) { const p = pool.filter((x) => !/^manual/i.test(x[7])); if (p.length) pool = p; }
+  let codes = [...new Set(pool.map((x) => epaEngineCode(v.make, x[6])).filter(Boolean))];
+  if (codes.some((c) => c.length === 4)) codes = codes.filter((c) => c.length !== 3 || /^(PORSCHE|BENTLEY|LAMBORGHINI)$/.test(mk));
+  const configs = [...new Map(pool.map((x) => [`${x[4]}|${x[7]}|${x[8]}|${x[9]}`, x])).values()];
+  return { src, tg, codes, configs };
+}
+
+// ---------- fueleconomy.gov ----------
+const FE = "https://www.fueleconomy.gov/ws/rest/vehicle";
+const asList = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+async function fuelLookup(v) {
+  const r = v.raw || {};
+  const models = asList((await getJSON(`${FE}/menu/model?year=${v.year}&make=${encodeURIComponent(title(v.make))}`))?.menuItem).map((m) => m.value);
+  const first = norm(String(v.model).split(/[\s-]/)[0]);
+  const md = norm(v.model);
+  let cands = models.filter((m) => norm(m).startsWith(md));
+  if (!cands.length) cands = models.filter((m) => norm(m).startsWith(first));
+  const awd = /4WD|AWD|4X4|ALL/i.test(r.DriveType || "");
+  if (r.DriveType) {
+    const byDrive = cands.filter((m) => (/4WD|AWD|4X4/i.test(m) ? awd : /2WD|FWD|RWD/i.test(m) ? !awd : true));
+    if (byDrive.length) cands = byDrive;
+  }
+  cands = cands.slice(0, 5);
+  if (!cands.length) return null;
+  const optLists = await Promise.all(cands.map((m) => getJSON(`${FE}/menu/options?year=${v.year}&make=${encodeURIComponent(title(v.make))}&model=${encodeURIComponent(m)}`).then((d) => asList(d?.menuItem)).catch(() => [])));
+  let opts = optLists.flat();
+  const disp = +r.DisplacementL || 0, cyl = +r.EngineCylinders || 0;
+  if (disp) { const o = opts.filter((x) => { const m = x.text.match(/([\d.]+) L/); return !m || Math.abs(+m[1] - disp) < 0.15; }); if (o.length) opts = o; }
+  if (cyl) { const o = opts.filter((x) => { const m = x.text.match(/(\d+) cyl/); return !m || +m[1] === cyl; }); if (o.length) opts = o; }
+  if (/manual/i.test(r.TransmissionStyle || "")) { const o = opts.filter((x) => /^Man/i.test(x.text)); if (o.length) opts = o; }
+  else if (r.TransmissionStyle) { const o = opts.filter((x) => !/^Man/i.test(x.text)); if (o.length) opts = o; }
+  opts = opts.slice(0, 8);
+  const details = (await Promise.all(opts.map((o) => getJSON(`${FE}/${o.value}`).catch(() => null)))).filter(Boolean);
+  if (!details.length) return null;
+  const tg = testGroupOf(r);
+  const byTg = details.filter((d) => asList(d.emissionsList?.emissionsInfo).some((e) => String(e.efid).toUpperCase() === tg));
+  const pick = (byTg.length ? byTg : details)[0];
+  return { best: pick, others: details.length - 1, exact: byTg.length > 0 };
+}
+
+function renderFuel(v, f) {
+  const el = $("#fuel");
+  if (!el) return;
+  if (!f) { el.innerHTML = `<h2>Fuel economy & drivetrain</h2><p class="small muted">No EPA fuel economy listing matched this vehicle.</p>`; return; }
+  const d = f.best;
+  const desc = String(d.eng_dscr || "").split(";").map((s) => s.trim()).filter(Boolean);
+  const DESC = { SIDI: "Direct injection", PZEV: "PZEV emissions", FFV: "Flex fuel", HEV: "Hybrid", PHEV: "Plug-in hybrid", TURBO: "Turbo", "S-CHARGE": "Supercharged", GUZZLER: "Gas guzzler tax", "CA model": "California model", SS: "Stop-start", CYL_DEACT: "Cylinder deactivation" };
+  const feat = [
+    d.tCharger === "T" && "Turbo", d.sCharger === "S" && "Supercharged",
+    ...desc.map((x) => DESC[x] || x),
+    d.startStop === "Y" && "Auto stop-start",
+    d.cylDeact === "Y" && "Cylinder deactivation",
+  ].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i);
+  const isEV = d.atvType === "EV";
+  el.innerHTML = `<h2>Fuel economy & drivetrain</h2>
+    <div class="mpg">
+      ${isEV
+        ? `<div><b>${esc(d.comb08)}</b><span>MPGe comb</span></div><div><b>${esc(d.range || "–")}</b><span>mi range</span></div>`
+        : `<div><b>${esc(d.city08)}</b><span>city</span></div><div><b>${esc(d.highway08)}</b><span>hwy</span></div><div><b>${esc(d.comb08)}</b><span>combined</span></div>`}
+    </div>
+    <dl class="specs">
+      <dt>Transmission</dt><dd>${esc(d.trany)}</dd>
+      <dt>Drive</dt><dd>${esc(d.drive)}</dd>
+      <dt>Fuel</dt><dd>${esc(d.fuelType1 || d.fuelType)}${/premium/i.test(d.fuelType || "") ? ` <span class="tag warn">Premium</span>` : ""}</dd>
+      ${feat.length ? `<dt>Features</dt><dd>${esc(feat.join(" · "))}</dd>` : ""}
+      ${d.VClass ? `<dt>EPA class</dt><dd>${esc(d.VClass)}</dd>` : ""}
+    </dl>
+    <p class="small muted" style="margin:8px 0 0">${f.exact ? "Matched by this VIN's emissions test group." : "Closest EPA listing for this year/model/engine."}${f.others ? ` ${f.others} other configuration${f.others > 1 ? "s" : ""} listed.` : ""} <a href="https://www.fueleconomy.gov/feg/noframes/${esc(d.id)}.shtml" target="_blank" rel="noopener">fueleconomy.gov ›</a></p>`;
+}
+
+// ---------- NHTSA vehicle record: TSBs, investigations, crash ratings ----------
+async function nhtsaVehicle(v, model) {
+  const names = [...new Set([model, ...candidateNames(v), ...fallbackNames(v)])];
+  for (const n of names) {
+    const url = `${NHTSA}/vehicles/byYmmt?modelYear=${v.year}&make=${encodeURIComponent(v.make)}&model=${encodeURIComponent(n)}&productDetail=all&data=crashtestratings,investigations`;
+    const d = await getJSON(url).catch(() => null);
+    if (d?.results?.length) return { model: n, vehicles: d.results };
+  }
+  return null;
+}
+const stripHtml = (h) => { const t = document.createElement("div"); t.innerHTML = String(h || "").replace(/<\/p>/gi, "\n\n").replace(/<br\s*\/?>/gi, "\n"); return t.textContent.replace(/ /g, " ").replace(/\n{3,}/g, "\n\n").trim(); };
+
+function renderRatings(nv) {
+  const el = $("#ratings");
+  const rated = nv?.vehicles.filter((x) => x.safetyRatings?.crashTestRatings?.length) || [];
+  if (!rated.length) { el.innerHTML = `<h2>Crash test ratings</h2><p class="small muted">Not rated by NHTSA for this year/model.</p>`; return; }
+  const LABEL = { overall: "Overall", frontOverall: "Frontal", sideOverall: "Side", rolloverOverall: "Rollover" };
+  const stars = (n) => (/^\d$/.test(n) ? `<span class="stars" aria-label="${n} stars">${"★".repeat(+n)}<span class="off">${"★".repeat(5 - +n)}</span></span>` : `<span class="muted small">${esc(n || "Not rated")}</span>`);
+  el.innerHTML = `<h2>Crash test ratings</h2>${rated.slice(0, 4).map((x) => {
+    const g = x.safetyRatings.crashTestRatings.find((r) => r.type === "overall") || x.safetyRatings.crashTestRatings[0];
+    const rs = (g.ratings || []).filter((r) => LABEL[r.position]);
+    return `<div class="rating-row"><div class="small muted">${esc([x.trim, x.series].filter(Boolean).join(" "))}</div>
+      <dl class="specs" style="margin-top:4px">${rs.map((r) => `<dt>${LABEL[r.position]}</dt><dd>${stars(r.rating)}</dd>`).join("")}</dl></div>`;
+  }).join("")}${rated.length > 4 ? `<p class="small muted">${rated.length - 4} more body styles rated.</p>` : ""}`;
+}
+
+function renderInvestigations(nv) {
+  const el = $("#investigations");
+  const seen = new Set();
+  const inv = (nv?.vehicles || []).flatMap((x) => x.safetyIssues?.investigations || []).filter((i) => !seen.has(i.nhtsaActionNumber) && seen.add(i.nhtsaActionNumber));
+  if (!inv.length) { el.innerHTML = `<h2>Defect investigations</h2><p class="small muted">No NHTSA defect investigations list this vehicle.</p>`; return; }
+  const TYPE = { PE: "Preliminary evaluation", EA: "Engineering analysis", RQ: "Recall query", DP: "Defect petition", AQ: "Audit query", RP: "Recall petition" };
+  inv.sort((a, b) => String(b.dateOpened).localeCompare(String(a.dateOpened)));
+  el.innerHTML = `<h2>Defect investigations</h2><ul class="list">${inv.map((i) => {
+    const open = !i.dateClosed || i.dateClosed === "None";
+    return `<li><details class="item"><summary>
+      <span class="tag ${open ? "warn" : ""}">${open ? "Open" : "Closed"}</span><b>${esc(i.subject)}</b>
+      <div class="small muted">${esc(i.nhtsaActionNumber)} · ${esc(TYPE[i.type] || i.type || "")} · opened ${esc(String(i.dateOpened).slice(0, 10))}${!open ? ` · closed ${esc(String(i.dateClosed).slice(0, 10))}` : ""}</div>
+    </summary><div class="body"><p style="white-space:pre-wrap">${esc(stripHtml(i.summary))}</p></div></details></li>`;
+  }).join("")}</ul>`;
+}
+
+async function loadTsbs(v, nv) {
+  const el = $("#tsbs");
+  const total = Math.max(0, ...(nv?.vehicles || []).map((x) => x.manufacturerCommunicationsCount || 0));
+  $("#st-tsbs b").textContent = nv ? total : "–";
+  if (!nv || !total) { el.innerHTML = `<h2>Service bulletins (TSBs)</h2><p class="small muted">No manufacturer communications on file with NHTSA.</p>`; return; }
+  el.innerHTML = `<h2>Service bulletins (TSBs)</h2><div class="loading">Loading ${total} bulletins…</div>`;
+  const url = `${NHTSA}/vehicles/byYmmt?modelYear=${v.year}&make=${encodeURIComponent(v.make)}&model=${encodeURIComponent(nv.model)}&productDetail=all&data=manufacturercommunications&max=1`;
+  let list;
+  try { list = (await getJSON(url)).results?.[0]?.safetyIssues?.manufacturerCommunications || []; }
+  catch (e) { el.innerHTML = `<h2>Service bulletins (TSBs)</h2><p class="error">Couldn't load bulletins (${esc(e.message)}).</p>`; return; }
+  if (!$("#tsbs")) return;
+  list.sort((a, b) => String(b.communicationDate).localeCompare(String(a.communicationDate)));
+  const comps = {};
+  for (const m of list) for (const c of m.components || []) comps[c.name] = (comps[c.name] || 0) + 1;
+  const top = Object.entries(comps).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  let filter = null, q = "", shown = 25;
+  const draw = () => {
+    let rows = list;
+    if (filter) rows = rows.filter((m) => (m.components || []).some((c) => c.name === filter));
+    if (q) { const words = q.toLowerCase().split(/\s+/).filter(Boolean); rows = rows.filter((m) => { const s = `${m.summary} ${m.subject || ""} ${m.manufacturerCommunicationNumber}`.toLowerCase(); return words.every((w) => s.includes(w)); }); }
+    $("#t-count").textContent = `${rows.length} of ${list.length}`;
+    $("#t-list").innerHTML = rows.slice(0, shown).map((m) => {
+      const s = String(m.summary || m.subject || "");
+      const head = s.length > 150 ? s.slice(0, 150).replace(/\s+\S*$/, "") + "…" : s;
+      return `<li><details class="item tsb" data-id="${esc(m.nhtsaIdNumber)}"><summary>
+        <b class="small" style="font-weight:600">${esc(head)}</b>
+        <div class="small muted">${esc(m.manufacturerCommunicationNumber || "")} · ${esc(String(m.communicationDate).slice(0, 10))}${m.components?.[0] ? ` · ${esc(title(m.components[0].name))}` : ""}</div>
+      </summary><div class="body"><p style="white-space:pre-wrap">${esc(s)}</p><div class="docs small muted">Loading documents…</div></div></details></li>`;
+    }).join("") || `<li class="muted">Nothing matches.</li>`;
+    $("#t-more").style.display = rows.length > shown ? "" : "none";
+    $("#t-more").textContent = `Show more (${rows.length - shown} left)`;
+    el.querySelectorAll(".tcomp").forEach((b) => b.classList.toggle("on", b.dataset.c === filter));
+    el.querySelectorAll("details.tsb").forEach((d) => d.addEventListener("toggle", () => d.open && loadDocs(d), { once: true }));
+  };
+  el.innerHTML = `<h2>Service bulletins (TSBs)</h2>
+    <p class="small muted">Manufacturer bulletins, tech tips and service campaigns filed with NHTSA. Tap one for the PDF.</p>
+    <input id="t-q" type="search" placeholder="Search bulletins (e.g. oil, P0420, noise)" autocorrect="off" enterkeyhint="search">
+    <div class="chips" style="margin-top:8px">${top.map(([k, n]) => `<button class="chip tcomp" data-c="${esc(k)}">${esc(title(k))} <span class="muted">${n}</span></button>`).join("")}</div>
+    <div class="small muted" id="t-count"></div>
+    <ul class="list" id="t-list"></ul>
+    <button class="link" id="t-more"></button>`;
+  el.querySelectorAll(".tcomp").forEach((b) => b.addEventListener("click", () => { filter = filter === b.dataset.c ? null : b.dataset.c; shown = 25; draw(); }));
+  let tmr;
+  $("#t-q").addEventListener("input", (e) => { clearTimeout(tmr); tmr = setTimeout(() => { q = e.target.value.trim(); shown = 25; draw(); }, 200); });
+  $("#t-more").addEventListener("click", () => { shown += 25; draw(); });
+  draw();
+}
+async function loadDocs(det) {
+  const box = det.querySelector(".docs");
+  try {
+    const d = await getJSON(`${NHTSA}/safetyIssues/byNhtsaId?nhtsaId=${encodeURIComponent(det.dataset.id)}&filter=issueType&filterValue=manufacturerCommunications`);
+    const m = d.results?.[0]?.manufacturerCommunications?.[0];
+    const docs = m?.associatedDocuments || [];
+    const prods = (m?.associatedProducts || []).filter((p) => p.type === "Vehicle");
+    box.innerHTML = (docs.length
+      ? docs.map((x, i) => `<a class="doc-link" href="${esc(x.url)}" target="_blank" rel="noopener">📄 ${esc(x.summary || "Document")}${docs.length > 1 ? ` ${i + 1}` : ""} (PDF)</a>`).join("")
+      : "No document attached.")
+      + (prods.length ? `<div style="margin-top:6px">Applies to: ${esc([...new Set(prods.map((p) => `${p.productYear} ${title(p.productModel)}`))].slice(0, 12).join(", "))}${prods.length > 12 ? "…" : ""}</div>` : "");
+  } catch { box.textContent = "Couldn't load documents."; }
+}
+
+// ---------- common failures mined from complaint text ----------
+const PARTS = [
+  ["Transmission", /\btransmission|\btrans\b|gear ?box|\bshift(ing|s|ed)?\b|\bcvt\b/i], ["Torque converter", /torque converter/i], ["Clutch", /\bclutch/i],
+  ["Engine stall", /\bstall(s|ed|ing)?\b|shut(s)? off while|engine (died|shut down)/i], ["Hesitation / power loss", /hesitat|loss of power|lost power|reduced power|limp mode|power loss/i],
+  ["Misfire / rough idle", /misfir|rough idle|runs rough|shak(es|ing) at idle/i], ["Check engine light", /check engine|\bcel\b|\bmil\b|engine light/i],
+  ["Oil consumption / leak", /oil (consumption|leak|burn)|burn(s|ing)? oil|low oil|oil level/i], ["Coolant leak / overheating", /coolant|overheat|antifreeze/i],
+  ["Water pump", /water pump/i], ["Thermostat", /thermostat/i], ["Head gasket", /head gasket/i], ["Timing chain / belt", /timing (chain|belt)|tensioner/i],
+  ["Turbo", /turbo/i], ["Fuel pump", /fuel pump/i], ["Fuel injectors", /injector/i], ["Fuel leak / smell", /fuel (leak|smell|odor)|smell(s)? (of )?gas|gas (smell|odor)/i],
+  ["Ignition coils / plugs", /ignition coil|coil pack|spark plug/i], ["Catalytic converter", /catalytic|\bcat(alyst)? converter/i], ["EVAP / purge", /\bevap\b|purge valve|charcoal canister/i],
+  ["Battery / drain", /battery|parasitic|drain/i], ["Alternator", /alternator/i], ["Starter / no-start", /\bstarter\b|won'?t start|no[- ]start|would not start|did not start/i],
+  ["Infotainment / screen", /infotainment|touch ?screen|display (screen|unit)|radio|head unit|carplay|android auto|navigation/i], ["Backup camera", /backup camera|rear ?view camera|rear camera/i],
+  ["Bluetooth / phone", /bluetooth/i], ["Instrument cluster", /instrument (cluster|panel)|gauge cluster|dash(board)? (lights|went)/i], ["Wiring / electrical short", /wiring|harness|short circuit|electrical (problem|issue|failure)/i],
+  ["Key fob / push start", /key ?fob|push[- ]button start|keyless/i], ["Door locks / latches", /door lock|door latch|lock actuator/i], ["Power windows", /window (regulator|motor)|power window/i],
+  ["Sunroof", /sun ?roof|moon ?roof|panoramic/i], ["Headlights", /headlight|head lamp|headlamp/i], ["Airbags", /air ?bag/i], ["Seat belts", /seat ?belt/i],
+  ["Auto emergency braking", /(automatic )?emergency brak|collision mitigation|phantom brak|aeb|brakes? (applied|engaged) (by )?(itself|on (its|their) own)/i],
+  ["Lane keep / steering assist", /lane (keep|assist|departure)/i], ["Adaptive cruise", /adaptive cruise|cruise control/i],
+  ["Brake pedal / booster", /brake pedal|brake booster|vacuum pump|hard pedal|pedal (went|goes) to the floor/i], ["ABS", /\babs\b|anti-?lock/i],
+  ["Brake pads / rotors", /brake pads?|rotors?\b|calipers?/i], ["Parking brake", /parking brake|e-?brake|emergency brake/i],
+  ["Steering", /steering (wheel|rack|column|assist|failure|loss)|power steering|loss of steering|hard to steer/i], ["Suspension", /strut|shock absorber|control arm|ball joint|tie rod|sway bar|spring/i],
+  ["Wheel bearing / hub", /wheel bearing|hub (bearing|assembly)/i], ["Axle / driveshaft", /\baxle|cv joint|drive ?shaft/i], ["4WD / AWD / transfer case", /transfer case|4wd|4x4|awd|all wheel drive|differential/i],
+  ["A/C & heat", /\ba\/?c\b|air condition|compressor|heater|blower|hvac|defrost/i], ["Tires", /\btires?\b|sidewall|tread/i], ["TPMS", /tpms|tire pressure (sensor|light|monitor)/i],
+  ["Rust / corrosion", /\brust|corrosion|corroded/i], ["Windshield / glass", /windshield|glass (crack|shatter)/i], ["Wipers", /wiper/i], ["Seats", /\bseats?\b(?! ?belt)/i],
+  ["Paint / trim", /\bpaint\b|peeling|trim piece/i], ["Water leak", /water leak|leaks water|water (inside|in the car|on the floor)/i], ["Hood / tailgate latch", /hood latch|tailgate|liftgate|trunk latch/i],
+];
+function minedParts(list) {
+  const counts = PARTS.map(([name, re]) => [name, re, list.reduce((n, c) => n + (re.test(c.summary || "") ? 1 : 0), 0)]);
+  const min = Math.max(3, Math.round(list.length * 0.01));
+  return counts.filter((x) => x[2] >= min).sort((a, b) => b[2] - a[2]).slice(0, 12);
 }
 
 // ---------- notes / fixes (per vehicle, local only) ----------
