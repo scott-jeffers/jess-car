@@ -200,3 +200,81 @@ ul.why { margin: 4px 0 6px; padding-left: 18px; }
 ul.why li { margin: 3px 0; }
 ul.ups .body p { margin: 4px 0; }
 #maint-d > summary::after { top: 14px; }
+
+/* ---------------- QA: touch targets, focus, hover ---------------- */
+details.item > summary { min-height: 44px; padding-top: 6px; padding-bottom: 6px; box-sizing: border-box; }
+.ymm summary { padding: 10px 0; }
+button.link { min-height: 44px; padding: 10px 0; }
+button.link.small { min-height: 40px; }
+.chip { min-height: 36px; }
+.tabbar button { min-width: 64px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
+.footer-note a, .card p a { padding: 6px 0; }
+@media (hover: hover) and (pointer: fine) {
+  button:hover:not(:disabled) { filter: brightness(1.06); }
+  .chip:hover { border-color: var(--line); }
+  details.item > summary:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); border-radius: 8px; }
+  a.stat:hover { border-color: var(--accent); }
+  a:hover { text-decoration: underline; }
+}
+
+/* ---------------- vehicle layout: one column on phones (custom order) ---------------- */
+.vcols { display: flex; flex-direction: column; }
+.vcol { display: contents; }
+.o-head { order: 1; } .o-stats { order: 2; } .o-pick { order: 3; } .o-recalls { order: 4; } .o-maint { order: 5; }
+.o-tsbs { order: 6; } .o-complaints { order: 7; } .o-inv { order: 8; } .o-fuel { order: 9; } .o-ratings { order: 10; } .o-notes { order: 11; }
+.list > li, .card { min-width: 0; }
+.card p, .card li, .card dd { overflow-wrap: anywhere; }
+
+/* ---------------- tablet / desktop ---------------- */
+@media (min-width: 960px) {
+  :root { --tabbar-h: 0px; }
+  .top { height: calc(56px + env(safe-area-inset-top)); display: flex; align-items: center; padding-left: max(24px, calc((100vw - 1240px) / 2)); }
+  .top h1 { font-size: 20px; }
+  .tabbar {
+    top: env(safe-area-inset-top); bottom: auto; left: auto; height: 56px;
+    right: max(16px, calc((100vw - 1240px) / 2));
+    background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; padding: 0; gap: 4px; z-index: 20;
+  }
+  .tabbar button { flex: none; flex-direction: row; gap: 8px; min-height: 56px; padding: 0 14px; font-size: 15px; color: #cbd5e1; border-bottom: 3px solid transparent; border-radius: 0; }
+  .tabbar button.active { color: #fdba74; border-bottom-color: #fb923c; }
+  .tabbar svg { width: 20px; height: 20px; }
+  main { max-width: 1240px; padding: 20px 24px 40px; }
+  #tab-vehicle > form { max-width: none; }
+  #vin-form .row { max-width: 640px; }
+  .vcols { flex-direction: row; align-items: flex-start; gap: 16px; }
+  .vcol { display: flex; flex-direction: column; min-width: 0; }
+  .vcol-l { flex: 0 0 400px; }
+  .vcol-r { flex: 1 1 auto; }
+  .vcol > * { order: 0; }
+  .footer-note { text-align: left; }
+  #tab-codes, #tab-garage { max-width: 860px; margin: 0 auto; }
+  #tab-codes.active { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; max-width: 1100px; }
+  #dtc-form { position: sticky; top: 72px; }
+  #tab-garage.active #garage-out { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  #tab-garage .card { margin: 0; }
+  .card { padding: 18px; }
+  .oil-grid { gap: 10px; }
+}
+@media (min-width: 960px) and (max-width: 1100px) { .vcol-l { flex-basis: 360px; } }
+@media (min-width: 640px) and (max-width: 959px) {
+  main { max-width: 760px; }
+  .stats { gap: 12px; }
+}
+
+@media (hover: hover) and (pointer: fine) { #vin-hint { display: none; } }
+@media (min-width: 960px) {
+  #vin-form { display: grid; grid-template-columns: minmax(420px, 640px) 1fr; column-gap: 24px; align-items: end; padding: 14px 18px; }
+  #vin-form > label { grid-column: 1; }
+  #vin-form .row { grid-column: 1; }
+  #vin-form .ymm { grid-column: 2; grid-row: 1 / span 2; margin: 0; align-self: end; }
+  #vin-form .ymm[open] { grid-column: 1 / -1; grid-row: auto; margin-top: 12px; }
+  #vin-form #vin-hint { grid-column: 1 / -1; }
+}
+@media (max-width: 380px) {
+  #vin { letter-spacing: 0; padding-left: 10px; padding-right: 8px; }
+  #vin-form .row button, #dtc-form .row button { padding-left: 12px; padding-right: 12px; }
+  main { padding-left: calc(env(safe-area-inset-left) + 8px); padding-right: calc(env(safe-area-inset-right) + 8px); }
+  .card { padding: 12px; }
+}

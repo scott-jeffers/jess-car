@@ -37,6 +37,8 @@ for f in sorted(glob.glob(os.path.join(src, "data", "generic", "*.yaml"))):
         buckets[code[:3]][code] = rec
         index.append([code, rec["t"]])
 
+with open(os.path.join(out, "files.json"), "w") as fh:
+    json.dump(sorted(buckets), fh)
 for k, v in buckets.items():
     with open(os.path.join(out, f"{k}.json"), "w", encoding="utf-8") as fh:
         json.dump(v, fh, ensure_ascii=False, separators=(",", ":"))

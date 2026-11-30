@@ -53,6 +53,8 @@ for group, mfrs in GROUPS.items():
         buckets[code[:3]][code][group] = desc
         n += 1
 
+with open(os.path.join(out, "files.json"), "w") as fh:
+    json.dump(sorted(buckets), fh)
 for k, v in buckets.items():
     with open(os.path.join(out, f"{k}.json"), "w", encoding="utf-8") as fh:
         json.dump(v, fh, ensure_ascii=False, separators=(",", ":"), sort_keys=True)

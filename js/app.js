@@ -27,8 +27,8 @@ async function fetchJSON(url, tries = 2) {
     try { r = await fetch(url, /fueleconomy\.gov/.test(url) ? { headers: { Accept: "application/json" } } : undefined); } catch (e) { if (i + 1 >= tries) throw e; await sleep(700); continue; }
     if (r.ok) return r.json();
     const err = Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
-    if (i + 1 >= tries) throw err;
-    await sleep(700); // NHTSA occasionally returns a transient 400/5xx
+    if (i + 1 >= tries || r.status < 500) throw err;
+    await sleep(700); // retry transient 5xx only
   }
 }
 function getJSON(url) {
@@ -200,7 +200,7 @@ function engineSummary(v) {
   const code = confirmed || v.epa?.codes?.[0] || e?.codes[0]?.code || "";
   const first = v.raw?.EngineModel && !/^L[A-Z0-9]{2}\b/.test(v.raw.EngineModel) ? v.raw.EngineModel : v.raw?.DisplacementL ? `${(+v.raw.DisplacementL).toFixed(1)}L` : "";
   const fam = (e?.family || "").replace(/\s*\(([^)]*)\)/, (m, g) => (first && g.includes(first) ? "" : m));
-  return [first, fam, code].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · ");
+  return [fam && first && fam.startsWith(first) ? "" : first, fam, code].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(" · ");
 }
 
 function bindEngine(v) {
@@ -221,10 +221,12 @@ function renderEngine(v) {
 }
 
 function renderVehicle(v) {
+  v._seq = ++renderSeq;
+  v._req = 0;
   const saved = isSaved(v);
   const r = v.raw;
-  out.innerHTML = `
-    <div class="card">
+  out.innerHTML = `<div class="vcols"><div class="vcol vcol-l">
+    <div class="card o-head">
       <div class="vh-head">
         <div>
           <h2>${esc(vName(v))}</h2>
@@ -239,22 +241,23 @@ function renderVehicle(v) {
       ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs</b></summary><div class="body"><div id="eng-wrap">${engineBlock(v)}</div>${specRows(r, v)}</div></details>` : ""}
       <button id="codes-btn" class="wide" style="margin-top:12px">Look up trouble codes for this ${esc(title(v.make))} →</button>
     </div>
-    <div class="stats">
+    <div class="stats o-stats">
       <a class="stat" href="#" data-jump="recalls" id="st-recalls"><b>…</b><span>Recalls</span></a>
       <a class="stat" href="#" data-jump="tsbs" id="st-tsbs"><b>…</b><span>TSBs</span></a>
       <a class="stat" href="#" data-jump="complaints" id="st-complaints"><b>…</b><span>Complaints</span></a>
     </div>
-    <div id="model-pick"></div>
-    <div class="card" id="recalls"><h2>Recalls</h2><div class="loading">Loading…</div></div>
-    <div class="card" id="maint"></div>
-    <div class="card" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading">Loading…</div></div>
-    <div class="card" id="complaints"><h2>Owner complaints</h2><div class="loading">Loading…</div></div>
-    <div class="card" id="investigations"><h2>Defect investigations</h2><div class="loading">Loading…</div></div>
-    ${r ? `<div class="card" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading">Loading…</div></div>` : ""}
-    <div class="card" id="ratings"><h2>Crash test ratings</h2><div class="loading">Loading…</div></div>
-    <div class="card" id="notes"></div>
-    <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>
-  `;
+    <div id="model-pick" class="o-pick"></div>
+    <div class="card o-maint" id="maint"></div>
+    ${r ? `<div class="card o-fuel" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div></div>` : ""}
+    <div class="card o-ratings" id="ratings"><h2>Crash test ratings</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card o-notes" id="notes"></div>
+    </div><div class="vcol vcol-r">
+    <div class="card o-recalls" id="recalls"><h2>Recalls</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card o-tsbs" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card o-complaints" id="complaints"><h2>Owner complaints</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card o-inv" id="investigations"><h2>Defect investigations</h2><div class="loading" role="status">Loading…</div></div>
+    </div></div>
+    <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>`;
   $("#save-btn").addEventListener("click", () => { toggleSave(v); renderVehicle(v); });
   setCodeVehicle(v);
   $("#specs-d")?.addEventListener("toggle", (e) => store.set("specsOpen", e.target.open));
@@ -265,9 +268,8 @@ function renderVehicle(v) {
   renderMaint(v);
   loadSafetyData(v);
   if (r) {
-    const cur = out;
-    fuelLookup(v).then((f) => cur === out && renderFuel(v, f)).catch(() => renderFuel(v, null));
-    if (!v.epa) epaLookup(v).then((e) => { if (e && $("#specs-d")) { v.epa = e; renderEngine(v); } }).catch(() => {});
+    fuelLookup(v).then((f) => !stale(v) && renderFuel(v, f)).catch(() => !stale(v) && renderFuel(v, null));
+    if (!v.epa) epaLookup(v).then((e) => { if (e && !stale(v)) { v.epa = e; renderEngine(v); } }).catch(() => {});
   }
 }
 
@@ -319,12 +321,19 @@ async function modelOptionsFor(v, cands) {
   });
 }
 
+let renderSeq = 0; // bumps on every vehicle render so late responses for a previous vehicle are ignored
+const stale = (v) => v._seq !== renderSeq;
+
 async function loadSafetyData(v) {
+  const key = vKey(v);
+  const remembered = store.get("model:" + key, null);
+  // Revisit: start loading with the remembered NHTSA model name right away.
+  if (remembered) fetchSafety(v, remembered);
   let opts;
   try { opts = await modelOptions(v); } catch { opts = [v.model]; }
-  const key = vKey(v);
-  let chosen = store.get("model:" + key, null);
-  if (!chosen || !opts.includes(chosen)) chosen = opts[0];
+  if (stale(v)) return;
+  let chosen = remembered && opts.includes(remembered) ? remembered : opts[0];
+  store.set("model:" + key, chosen);
 
   const pick = $("#model-pick");
   if (!pick) return;
@@ -337,12 +346,12 @@ async function loadSafetyData(v) {
       fetchSafety(v, b.dataset.m);
     }));
   }
-  fetchSafety(v, chosen);
+  if (chosen !== remembered) fetchSafety(v, chosen);
 }
 
 async function fetchSafety(v, model) {
-  $("#recalls").innerHTML = `<h2>Recalls</h2><div class="loading">Loading…</div>`;
-  $("#complaints").innerHTML = `<h2>Owner complaints</h2><div class="loading">Loading…</div>`;
+  $("#recalls").innerHTML = `<h2>Recalls</h2><div class="loading" role="status">Loading…</div>`;
+  $("#complaints").innerHTML = `<h2>Owner complaints</h2><div class="loading" role="status">Loading…</div>`;
   $("#st-recalls b").textContent = "…";
   $("#st-complaints b").textContent = "…";
 
@@ -354,19 +363,21 @@ async function fetchSafety(v, model) {
     for (const n of names) { const l = await nhtsaList(`${NHTSA}/${path}?${safetyQ(v, n)}`); if (l.length) return l; }
     return [];
   };
+  const req = (v._req = (v._req || 0) + 1); // a newer fetchSafety (chip switch) supersedes this one
+  const live = () => !stale(v) && v._req === req;
   firstHit("recalls/recallsByVehicle")
-    .then(renderRecalls)
-    .catch((e) => { $("#recalls").innerHTML = `<h2>Recalls</h2><p class="error">Couldn't load recalls (${esc(e.message)}).</p>`; $("#st-recalls b").textContent = "–"; });
+    .then((l) => live() && renderRecalls(l))
+    .catch((e) => { if (!live()) return; $("#recalls").innerHTML = `<h2>Recalls</h2><p class="error">Couldn't load recalls (${esc(e.message)}).</p>`; $("#st-recalls b").textContent = "–"; });
 
   $("#st-tsbs b").textContent = "…";
   nhtsaVehicle(v, model).then((nv) => {
-    if (!$("#ratings")) return;
+    if (!live()) return;
     renderRatings(nv); renderInvestigations(nv); loadTsbs(v, nv);
-  }).catch(() => { renderRatings(null); renderInvestigations(null); loadTsbs(v, null); });
+  }).catch(() => { if (!live()) return; renderRatings(null); renderInvestigations(null); loadTsbs(v, null); });
 
   firstHit("complaints/complaintsByVehicle")
-    .then((list) => renderComplaints(v, list))
-    .catch((e) => { $("#complaints").innerHTML = `<h2>Owner complaints</h2><p class="error">Couldn't load complaints (${esc(e.message)}).</p>`; $("#st-complaints b").textContent = "–"; });
+    .then((list) => live() && renderComplaints(v, list))
+    .catch((e) => { if (!live()) return; $("#complaints").innerHTML = `<h2>Owner complaints</h2><p class="error">Couldn't load complaints (${esc(e.message)}).</p>`; $("#st-complaints b").textContent = "–"; });
 }
 
 const fmtDate = (s) => {
@@ -422,7 +433,7 @@ function renderComplaints(v, list) {
   const mined = minedParts(list);
   v.mined = mined; v.complaintCount = list.length;
   renderMaint(v);
-  let filter = null, onlySame = false, shown = 25, part = null;
+  let filter = null, onlySame = false, shown = 10, part = null;
   const draw = () => {
     let rows = list;
     if (part) { const re = mined.find((m) => m[0] === part)?.[1]; if (re) rows = rows.filter((c) => re.test(c.summary || "")); }
@@ -453,10 +464,10 @@ function renderComplaints(v, list) {
     <div class="small muted" id="c-count" style="margin-top:8px"></div>
     <ul class="list" id="c-list" style="margin-top:4px"></ul>
     <button class="link" id="c-more"></button>`;
-  el.querySelectorAll(".part").forEach((b) => b.addEventListener("click", () => { part = part === b.dataset.p ? null : b.dataset.p; shown = 25; draw(); }));
-  el.querySelectorAll(".comp").forEach((b) => b.addEventListener("click", () => { filter = filter === b.dataset.c ? null : b.dataset.c; shown = 25; draw(); }));
-  $("#c-same")?.addEventListener("change", (e) => { onlySame = e.target.checked; shown = 25; draw(); });
-  $("#c-more").addEventListener("click", () => { shown += 25; draw(); });
+  el.querySelectorAll(".part").forEach((b) => b.addEventListener("click", () => { part = part === b.dataset.p ? null : b.dataset.p; shown = 10; draw(); }));
+  el.querySelectorAll(".comp").forEach((b) => b.addEventListener("click", () => { filter = filter === b.dataset.c ? null : b.dataset.c; shown = 10; draw(); }));
+  $("#c-same")?.addEventListener("change", (e) => { onlySame = e.target.checked; shown = 10; draw(); });
+  $("#c-more").addEventListener("click", () => { shown += 20; draw(); });
   draw();
 }
 
@@ -618,12 +629,12 @@ async function loadTsbs(v, nv) {
   let list;
   try { list = (await getJSON(url)).results?.[0]?.safetyIssues?.manufacturerCommunications || []; }
   catch (e) { el.innerHTML = `<h2>Service bulletins (TSBs)</h2><p class="error">Couldn't load bulletins (${esc(e.message)}).</p>`; return; }
-  if (!$("#tsbs")) return;
+  if (!$("#tsbs") || stale(v)) return;
   list.sort((a, b) => String(b.communicationDate).localeCompare(String(a.communicationDate)));
   const comps = {};
   for (const m of list) for (const c of m.components || []) comps[c.name] = (comps[c.name] || 0) + 1;
   const top = Object.entries(comps).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  let filter = null, q = "", shown = 25;
+  let filter = null, q = "", shown = 10;
   const draw = () => {
     let rows = list;
     if (filter) rows = rows.filter((m) => (m.components || []).some((c) => c.name === filter));
@@ -649,10 +660,10 @@ async function loadTsbs(v, nv) {
     <div class="small muted" id="t-count"></div>
     <ul class="list" id="t-list"></ul>
     <button class="link" id="t-more"></button>`;
-  el.querySelectorAll(".tcomp").forEach((b) => b.addEventListener("click", () => { filter = filter === b.dataset.c ? null : b.dataset.c; shown = 25; draw(); }));
+  el.querySelectorAll(".tcomp").forEach((b) => b.addEventListener("click", () => { filter = filter === b.dataset.c ? null : b.dataset.c; shown = 10; draw(); }));
   let tmr;
-  $("#t-q").addEventListener("input", (e) => { clearTimeout(tmr); tmr = setTimeout(() => { q = e.target.value.trim(); shown = 25; draw(); }, 200); });
-  $("#t-more").addEventListener("click", () => { shown += 25; draw(); });
+  $("#t-q").addEventListener("input", (e) => { clearTimeout(tmr); tmr = setTimeout(() => { q = e.target.value.trim(); shown = 10; draw(); }, 200); });
+  $("#t-more").addEventListener("click", () => { shown += 20; draw(); });
   draw();
 }
 async function loadDocs(det) {
@@ -859,8 +870,9 @@ const dtcInput = $("#dtc"), dtcOut = $("#dtc-out"), makeSel = $("#dtc-make");
 const CODE_RE = /^[PBCU][0-9A-F]{4}$/;
 let dtcIndex = null;
 const loadIndex = () => (dtcIndex ||= getJSON("data/dtc/index.json"));
-const loadCode = async (code) => (await getJSON(`data/dtc/${code.slice(0, 3)}.json`).catch(() => ({})))[code];
-const loadOem = async (code) => (await getJSON(`data/oem/${code.slice(0, 3)}.json`).catch(() => ({})))[code] || {};
+const hasFile = async (dir, k) => (await getJSON(`data/${dir}/files.json`).catch(() => [])).includes(k);
+const loadCode = async (code) => ((await hasFile("dtc", code.slice(0, 3))) ? (await getJSON(`data/dtc/${code.slice(0, 3)}.json`).catch(() => ({})))[code] : undefined);
+const loadOem = async (code) => ((await hasFile("oem", code.slice(0, 3))) ? (await getJSON(`data/oem/${code.slice(0, 3)}.json`).catch(() => ({})))[code] : null) || {};
 
 // Vehicle make -> manufacturer code group (brands that share code definitions)
 const GROUP_NAMES = { GM: "GM", FORD: "Ford", CHRYSLER: "Chrysler / Dodge / Jeep / Ram", TOYOTA: "Toyota / Lexus", HONDA: "Honda / Acura",
@@ -968,6 +980,7 @@ function bindRelated() {
 
 // ---------- startup ----------
 (function init() {
+  if (/Android/i.test(navigator.userAgent)) $("#vin-hint").textContent = "Tip: long-press the field and choose the camera / Google Lens option to read the VIN off the dash or door jamb.";
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("vin=")) { vinInput.value = h.slice(4); lookupVin(cleanVin(h.slice(4))); }
   else if (h.startsWith("ymm=")) { const [y, mk, md] = h.slice(4).split("|"); if (md) lookupYmm(y, mk, md); }
