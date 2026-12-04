@@ -264,9 +264,8 @@ function niceDate(s) {
 // ---------- section navigation, collapsible cards, at-a-glance ----------
 const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["maint", "Maintenance"], ["parts", "Parts"], ["tsbs", "TSBs"], ["complaints", "Complaints"],
   ["investigations", "Investigations"], ["fuel", "Fuel & drivetrain"], ["ratings", "Crash ratings"], ["notes", "Notes"]];
-const SEC_DEFAULT_CLOSED = new Set(["tsbs", "complaints", "investigations"]);
-const isClosed = (id) => store.get("sec:" + id, SEC_DEFAULT_CLOSED.has(id));
-const secClosed = (id) => (isClosed(id) ? " collapsed" : "");
+// Every vehicle starts with all sections collapsed: a scannable list; tap a chip or heading to open one.
+const secClosed = () => " collapsed";
 let glanceData = {};
 let curVehicle = null;
 
@@ -306,7 +305,6 @@ function syncHeading(card) {
 function toggleSection(card, open) {
   const want = open ?? card.classList.contains("collapsed");
   card.classList.toggle("collapsed", !want);
-  store.set("sec:" + card.id, !want);
   syncHeading(card);
 }
 function openSection(id) {

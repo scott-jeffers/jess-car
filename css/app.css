@@ -479,15 +479,43 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 @media (min-width: 960px) { .secwrap { margin: 0 0 12px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; } }
 @media (prefers-reduced-motion: reduce) { .secwrap::before, .secwrap::after { transition: none; } }
 
-/* ---------------- section icons + status color (color only when it means something) ---------------- */
+/* ---------------- section colors: each section has its own hue ---------------- */
+#recalls, .secnav [data-sec="recalls"] { --h: #dc2626; }
+#investigations, .secnav [data-sec="investigations"] { --h: #ea580c; }
+#tsbs, .secnav [data-sec="tsbs"] { --h: #b45309; }
+#complaints, .secnav [data-sec="complaints"] { --h: #db2777; }
+#maint, .secnav [data-sec="maint"] { --h: #2563eb; }
+#parts, .secnav [data-sec="parts"] { --h: #0d9488; }
+#fuel, .secnav [data-sec="fuel"] { --h: #16a34a; }
+#ratings, .secnav [data-sec="ratings"] { --h: #9333ea; }
+#notes, .secnav [data-sec="notes"] { --h: #64748b; }
+@media (prefers-color-scheme: dark) {
+  #recalls, .secnav [data-sec="recalls"] { --h: #f87171; }
+  #investigations, .secnav [data-sec="investigations"] { --h: #fb923c; }
+  #tsbs, .secnav [data-sec="tsbs"] { --h: #fbbf24; }
+  #complaints, .secnav [data-sec="complaints"] { --h: #f472b6; }
+  #maint, .secnav [data-sec="maint"] { --h: #60a5fa; }
+  #parts, .secnav [data-sec="parts"] { --h: #2dd4bf; }
+  #fuel, .secnav [data-sec="fuel"] { --h: #4ade80; }
+  #ratings, .secnav [data-sec="ratings"] { --h: #c084fc; }
+  #notes, .secnav [data-sec="notes"] { --h: #94a3b8; }
+}
 .card.sec > h2 { gap: 12px; }
-.sic { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.sic { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  color: var(--h, var(--muted)); background: color-mix(in srgb, var(--h, var(--muted)) 16%, transparent); }
 .sic .ic { width: 17px; height: 17px; }
-.card.sec[data-st] { --st: var(--muted); box-shadow: inset 4px 0 0 var(--st); }
-.card.sec[data-st="bad"] { --st: var(--bad); }
-.card.sec[data-st="warn"] { --st: var(--warn); }
-.card.sec[data-st="good"] { --st: var(--good); }
-.card.sec[data-st] .sic { color: var(--st); background: color-mix(in srgb, var(--st) 15%, transparent); }
+/* open section: a colored edge down its whole length and a faint wash of its hue, so you know where you are */
+.card.sec:not(.collapsed) {
+  box-shadow: inset 4px 0 0 var(--h);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--h) 10%, var(--card)), color-mix(in srgb, var(--h) 3%, var(--card)) 220px);
+}
+/* counts carry status: red = open recalls / investigations, amber = bulletins / complaints */
+.card.sec[data-st="bad"] > h2 .cnt { color: var(--bad); }
+.card.sec[data-st="warn"] > h2 .cnt { color: var(--warn); }
+/* chips: a dot in the section color; the current one picks up its hue */
+.secnav a[data-sec]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--h, transparent); flex: none; }
+.secnav a[data-sec="overview"]::before { display: none; }
+.secnav a.on[data-sec]:not([data-sec="overview"]) { border-color: var(--h); color: var(--ink); background: color-mix(in srgb, var(--h) 14%, var(--card)); }
 /* collapsed sections are just their heading row */
 .card.sec.collapsed { padding-bottom: 0; }
 .same-cfg { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; font-weight: 500; }
