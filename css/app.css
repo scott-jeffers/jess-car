@@ -443,7 +443,13 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 #vin-form .ymm > summary { min-height: 44px; display: flex; align-items: center; }
 
 /* ---------------- mobile polish: solid tab bar, pinned car, slim lookup, chip fades ---------------- */
-.tabbar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--line); }
+@media (max-width: 959px) {
+  .tabbar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--line); will-change: transform; }
+  /* Trouble codes already has its own tab on phones */
+  #codes-btn { display: none; }
+  /* hide the tab bar while the on-screen keyboard is up */
+  .tabbar.kb { visibility: hidden; }
+}
 
 .top { display: flex; align-items: center; gap: 10px; }
 .top h1 { flex: 1; min-width: 0; }

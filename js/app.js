@@ -1297,6 +1297,31 @@ function renderHome() {
 // ---------- startup ----------
 (function init() {
   // Sticky section strip sits exactly under the header, whatever its height (notch, font size).
+  // iOS 26 Safari can leave position:fixed bars misplaced after the keyboard closes or the
+  // toolbar collapses (visualViewport no longer lines up with the layout viewport).
+  // Pin the bottom tab bar to the bottom of what is actually visible.
+  const vv = window.visualViewport, bar = $(".tabbar"), phone = matchMedia("(max-width: 959px)");
+  if (vv && bar) {
+    let raf = 0;
+    const pinBar = () => {
+      raf = 0;
+      if (!phone.matches) { bar.style.transform = ""; bar.classList.remove("kb"); return; }
+      const f = document.activeElement;
+      const typing = f && (f.tagName === "INPUT" || f.tagName === "TEXTAREA") && !/^(button|submit|checkbox|radio)$/.test(f.type);
+      const kb = typing && innerHeight - vv.height > 150;
+      bar.classList.toggle("kb", kb);
+      const off = kb ? 0 : Math.round(vv.offsetTop + vv.height - innerHeight);
+      bar.style.transform = off && Math.abs(off) < innerHeight / 2 ? `translateY(${off}px)` : "";
+    };
+    const queue = () => { if (!raf) raf = requestAnimationFrame(pinBar); };
+    vv.addEventListener("resize", queue);
+    vv.addEventListener("scroll", queue);
+    addEventListener("scroll", queue, { passive: true });
+    document.addEventListener("focusin", queue);
+    document.addEventListener("focusout", () => setTimeout(queue, 300));
+    phone.addEventListener?.("change", queue);
+    queue();
+  }
   const setTopH = () => document.documentElement.style.setProperty("--top-h", $(".top").getBoundingClientRect().height + "px");
   setTopH();
   addEventListener("resize", setTopH);
