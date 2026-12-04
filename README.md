@@ -10,6 +10,14 @@ A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and
 - **Crash ratings**: NHTSA 5-star ratings for each body style
 - **Fuel economy and drivetrain**: EPA city/highway/combined MPG, transmission, drive, fuel grade, turbo / direct injection / stop-start / cylinder deactivation (fueleconomy.gov, matched by emissions test group)
 - **Maintenance & prevention**: the manufacturer's oil-change interval next to the independent-expert consensus, with the reasons when they differ (turbo, direct injection, cylinder deactivation, known engine issues). Also preventive upgrades and services, each with a priority, why and when. These come from known issues for the engine family, the drivetrain (CVT/DSG/automatic) and this vehicle's own complaint data (`js/maintenance.js`, curated, so always confirm against the owner's manual)
+- **Parts & donors**: pick a part (suggestions come from the car's known issues and complaints) to see:
+  - **Donor vehicles:** same OEM engine code (EPA certification data), same maker + engine size + power, same model within its generation, and sister vehicles
+  - **Yard price:** a self-service yard price reference with core charge
+  - **Price links:** eBay used/new, RockAuto and the OEM part number
+  - **Yard links:** Car-Part.com, Row52, LKQ Pick Your Part and Pull-A-Part
+  - **Fit check:** a tip for each kind of part
+  
+  Live eBay prices are planned once API access is approved (`js/parts.js`, `data/donors/`, `tools/build_donors.py`)
 - **Most-mentioned problems**: parts and symptoms counted from the owner complaint text (e.g. head gasket, sunroof, transmission). Tap one to read those complaints
 - **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
 - **Trouble codes**: about 9,500 generic OBD-II codes, each with its likely causes, symptoms, difficulty and labor hours, plus manufacturer-specific meanings (P1xxx etc.) for 16 make groups. The make is set automatically from the looked-up vehicle. Look up several codes at once or search by keyword
@@ -38,6 +46,7 @@ python3 -m http.server 8000
 | [NHTSA vehicle API](https://www.nhtsa.gov/nhtsa-datasets-and-apis) | TSBs / manufacturer communications, investigations, crash ratings | US government, public |
 | [EPA Test Car List](https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy) | OEM engine code by emissions test group (`data/epa/`) | US government, public |
 | [fueleconomy.gov API](https://www.fueleconomy.gov/feg/ws/) | MPG, drivetrain, engine features | US government, public |
+| [Carolina Pick-N-Pull price list](https://carolinapicknpull.com/price-list) | Self-service yard price reference (`js/parts.js`, Dec 2026) | Published prices, attributed |
 | [Wal33D/dtc-database](https://github.com/Wal33D/dtc-database) | Manufacturer-specific code meanings (`data/oem/`) | MIT (see `data/oem/LICENSE`) |
 
 NHTSA lists recalls by year, make and model, not by individual VIN. To confirm an open recall for a specific vehicle, check nhtsa.gov/recalls or ask the manufacturer.
@@ -67,6 +76,7 @@ js/engines.js         engine family / OEM engine-code rules
 js/maintenance.js     oil schedules (OEM vs expert) and preventive upgrade rules
 sw.js                 service worker (offline shell, cached code lookups)
 data/oem/             make-specific code meanings, split by prefix
+data/donors/          donor-vehicle indexes (engine code / engine size -> models, years, hp)
 data/epa/             EPA certified configurations by model year (test group -> engine code)
 data/dtc/             trouble-code JSON, split by prefix (P04.json, ...) + index.json
 tools/build_dtc.py    builds data/dtc from OBDex

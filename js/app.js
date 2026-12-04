@@ -1,6 +1,7 @@
 // Jess Car — free vehicle lookup for mechanics.
 import { engineInfo } from "./engines.js";
 import { maintenancePlan, PRIORITY } from "./maintenance.js";
+import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
 
 // Data: NHTSA vPIC (VIN decode), NHTSA recalls + complaints APIs, OBDex DTC dataset (CC0).
 
@@ -221,10 +222,11 @@ function renderEngine(v) {
   if (sEl) sEl.textContent = engineSummary(v);
   bindEngine(v);
   updateGlance();
+  renderParts(v);
 }
 
 // ---------- section navigation, collapsible cards, at-a-glance ----------
-const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["maint", "Maintenance"], ["tsbs", "TSBs"], ["complaints", "Complaints"],
+const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["maint", "Maintenance"], ["parts", "Parts"], ["tsbs", "TSBs"], ["complaints", "Complaints"],
   ["investigations", "Investigations"], ["fuel", "Fuel & drivetrain"], ["ratings", "Crash ratings"], ["notes", "Notes"]];
 const SEC_DEFAULT_CLOSED = new Set(["tsbs", "complaints", "investigations"]);
 const isClosed = (id) => store.get("sec:" + id, SEC_DEFAULT_CLOSED.has(id));
@@ -347,6 +349,7 @@ function renderVehicle(v) {
     <div class="vcols"><div class="vcol vcol-l">
     <div id="model-pick" class="o-pick"></div>
     <div class="card sec o-maint${secClosed("maint")}" id="maint"></div>
+    <div class="card sec o-parts${secClosed("parts")}" id="parts"></div>
     ${r ? `<div class="card sec o-fuel${secClosed("fuel")}" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div></div>` : ""}
     <div class="card sec o-ratings${secClosed("ratings")}" id="ratings"><h2>Crash test ratings</h2><div class="loading" role="status">Loading…</div></div>
     <div class="card sec o-notes${secClosed("notes")}" id="notes"></div>
@@ -834,6 +837,7 @@ function renderMaint(v) {
   const m = maintenancePlan(maintCtx(v));
   const mi = (n) => (n ? `${n.toLocaleString()} mi` : "—");
   glanceData.maint = m; updateGlance();
+  queueMicrotask(() => renderParts(v));
   el.innerHTML = `<h2>Maintenance & prevention</h2><div>
     <h3 style="margin-top:4px">Oil change interval</h3>
     <div class="oil-grid">
@@ -855,6 +859,82 @@ function renderMaint(v) {
     if (!q) return;
     q.value = "oil"; q.dispatchEvent(new Event("input"));
     openSection("tsbs");
+  });
+}
+
+// ---------- parts & donor vehicles ----------
+function partsCtx(v) {
+  const r = v.raw || {};
+  const g = makeGroup(v.make);
+  const e = v.raw ? engineInfo(v.raw, g) : null;
+  const confirmed = store.get("engcode:" + vKey(v), "");
+  const codes = [...new Set([confirmed, ...(v.epa?.codes || []), ...((e?.codes || []).filter((c) => c.src === "vin").map((c) => c.code))].filter(Boolean))];
+  const hp = +r.EngineHP || +(v.epa?.configs?.[0]?.[4]) || 0;
+  return {
+    year: v.year, make: v.make, model: v.model,
+    group: /^(VW|AUDI)$/.test(g) ? "VWAG" : g || norm(v.make),
+    liters: +r.DisplacementL || 0, cyl: +r.EngineCylinders || 0, hp, codes,
+  };
+}
+const money = (x) => `$${(+x).toFixed(2)}`;
+function renderParts(v) {
+  const el = $("#parts");
+  if (!el || stale(v)) return;
+  const ctx = partsCtx(v);
+  const texts = [...(glanceData.maint?.upgrades || []).map((u) => u.t), ...(v.mined || []).slice(0, 8).map((m) => m[0])];
+  let sugg = suggestedParts(texts);
+  if (/manual/i.test(v.raw?.TransmissionStyle || "")) sugg = sugg.map((p) => (p.id === "auto" ? PART_CATALOG.find((q) => q.id === "manual") : p));
+  const sel = store.get("part:" + vKey(v), "");
+  const cats = [...new Set(PART_CATALOG.map((p) => p.cat))];
+  el.innerHTML = `<h2>Parts & donors</h2><div>
+    <p class="small muted" style="margin:0 0 8px">Pick a part to see which cars share it, what a self-serve yard charges, and where to compare prices.</p>
+    ${sugg.length ? `<div class="lbl">Suggested for this car</div><div class="chips">${sugg.map((p) => `<button class="chip pchip${p.id === sel ? " on" : ""}" data-p="${p.id}">${esc(p.label)}</button>`).join("")}</div>` : ""}
+    <label for="part-sel" style="margin-top:8px">Part</label>
+    <select id="part-sel"><option value="">Choose a part…</option>${cats.map((c) => `<optgroup label="${esc(c)}">${PART_CATALOG.filter((p) => p.cat === c).map((p) => `<option value="${p.id}"${p.id === sel ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</optgroup>`).join("")}</select>
+    <div id="part-out"></div></div>`;
+  const pick = (id) => { store.set("part:" + vKey(v), id); el.querySelectorAll(".pchip").forEach((b) => b.classList.toggle("on", b.dataset.p === id)); $("#part-sel").value = id; showPart(v, ctx, id); };
+  el.querySelectorAll(".pchip").forEach((b) => b.addEventListener("click", () => pick(b.dataset.p)));
+  $("#part-sel").addEventListener("change", (e) => pick(e.target.value));
+  if (sel) showPart(v, ctx, sel);
+}
+async function showPart(v, ctx, id) {
+  const outEl = $("#part-out");
+  const part = PART_CATALOG.find((p) => p.id === id);
+  if (!outEl) return;
+  if (!part) { outEl.innerHTML = ""; return; }
+  const [codes, engines] = await Promise.all([getJSON("data/donors/codes.json").catch(() => ({})), getJSON("data/donors/engines.json").catch(() => ({}))]);
+  if (stale(v) || $("#part-sel")?.value !== id) return;
+  const groups = donorGroups(ctx, part, { codes, engines });
+  const links = partLinks(ctx, part);
+  const conf = { high: ["good", "Strong match"], med: ["warn", "Likely — verify"] };
+  const donorText = groups.flatMap((g) => g.rows.map((r) => `${r.name} (${r.years})`)).join("\n");
+  outEl.innerHTML = `
+    <h3 style="margin-top:14px">${esc(part.label)} <span class="small muted" style="font-weight:500">for ${esc(`${v.year} ${title(v.make)} ${v.model}`)}</span></h3>
+    <div class="price-grid">
+      <div class="pbox"><div class="lbl">Self-serve yard price</div>
+        ${part.yard.map(([l, p, c]) => `<div class="prow"><span>${esc(l)}</span><b>${money(p)}</b></div>${c ? `<div class="small muted pcore">+ ${money(c)} core, refunded when you return the old part</div>` : ""}`).join("")}
+      </div>
+      <div class="pbox"><div class="lbl">Live eBay prices</div>
+        <div class="small muted">Coming soon: used and new prices with fitment, once eBay approves API access. Use the links below meanwhile.</div>
+      </div>
+    </div>
+    <p class="small muted" style="margin:6px 0 0">Yard price from the <a href="${PRICE_SOURCE.url}" target="_blank" rel="noopener">${esc(PRICE_SOURCE.name)}</a> (${PRICE_SOURCE.date}). Self-serve yards price by part type, not by car, so other yards are usually in the same range — plus a small entry or environmental fee.</p>
+    <h3>Compare prices</h3>
+    <div class="link-grid">${links.price.map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener"><span><b>${esc(l.label)}</b><span class="small muted">${esc(l.note)}</span></span><span aria-hidden="true">↗</span></a>`).join("")}</div>
+    <h3>Donor vehicles</h3>
+    ${groups.length ? groups.map((g) => `<div class="dgroup"><div class="dg-head"><b>${esc(g.title)}</b> <span class="tag ${conf[g.conf][0]}">${conf[g.conf][1]}</span></div>
+      <ul class="drows">${g.rows.map((r) => `<li><span>${esc(r.name)}${r.own ? ` <span class="small muted">(this model)</span>` : ""}</span><span class="small muted">${esc(r.years)}</span></li>`).join("")}</ul>
+      <div class="small muted">${esc(g.note)}</div></div>`).join("")
+      : `<p class="small muted">No donor data for this engine yet — use the same model in nearby years.</p>`}
+    ${donorText ? `<button class="link small" id="copy-donors" type="button">Copy donor list</button>` : ""}
+    <h3>Find a donor at a yard</h3>
+    <div class="link-grid">${links.yards.map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener"><span><b>${esc(l.label)}</b><span class="small muted">${esc(l.note)}</span></span><span aria-hidden="true">↗</span></a>`).join("")}</div>
+    <p class="small fit-tip"><b>Fit check:</b> ${esc(fitTip(part.rule))}</p>`;
+  $("#copy-donors")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    try { await navigator.clipboard.writeText(donorText); b.textContent = "Copied ✓"; }
+    catch { b.textContent = "Couldn't copy — long-press to select"; }
+    setTimeout(() => (b.textContent = "Copy donor list"), 2000);
   });
 }
 
