@@ -17,6 +17,8 @@ A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and
   - **Yard links:** Car-Part.com, Row52, LKQ Pick Your Part and Pull-A-Part
   - **Fit check:** a tip for each kind of part
   
+  - **Yards near you:** enter a ZIP (or use your location) to list the nearest Pull-A-Part, U-Pull-&-Pay and Pick-n-Pull yards by distance, with one-tap links to each yard's own inventory search and "new this week" list. Jess Car doesn't read or crawl yard inventory (`data/yards.json`, `data/geo/zip3.json`, `tools/build_yards.py`)
+
   Live eBay prices are planned once API access is approved (`js/parts.js`, `data/donors/`, `tools/build_donors.py`)
 - **Most-mentioned problems**: parts and symptoms counted from the owner complaint text (e.g. head gasket, sunroof, transmission). Tap one to read those complaints
 - **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
@@ -47,6 +49,7 @@ python3 -m http.server 8000
 | [EPA Test Car List](https://www.epa.gov/compliance-and-fuel-economy-data/data-cars-used-testing-fuel-economy) | OEM engine code by emissions test group (`data/epa/`) | US government, public |
 | [fueleconomy.gov API](https://www.fueleconomy.gov/feg/ws/) | MPG, drivetrain, engine features | US government, public |
 | [Carolina Pick-N-Pull price list](https://carolinapicknpull.com/price-list) | Self-service yard price reference (`js/parts.js`, Dec 2026) | Published prices, attributed |
+| [US Census Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html) | ZIP / city coordinates for yard distances | US government, public |
 | [Wal33D/dtc-database](https://github.com/Wal33D/dtc-database) | Manufacturer-specific code meanings (`data/oem/`) | MIT (see `data/oem/LICENSE`) |
 
 NHTSA lists recalls by year, make and model, not by individual VIN. To confirm an open recall for a specific vehicle, check nhtsa.gov/recalls or ask the manufacturer.

@@ -370,3 +370,10 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 .drows li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .drows li:first-child { border-top: 0; }
 .fit-tip { background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 3px solid var(--accent); padding: 8px 10px; border-radius: 6px; margin-top: 12px; }
+
+.near-head { margin-bottom: 2px; }
+.yard-list > li { padding: 10px 0; }
+.yard-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.dist { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.yard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.btn-s { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; }

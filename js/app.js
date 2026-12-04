@@ -927,15 +927,70 @@ async function showPart(v, ctx, id) {
       <div class="small muted">${esc(g.note)}</div></div>`).join("")
       : `<p class="small muted">No donor data for this engine yet — use the same model in nearby years.</p>`}
     ${donorText ? `<button class="link small" id="copy-donors" type="button">Copy donor list</button>` : ""}
-    <h3>Find a donor at a yard</h3>
-    <div class="link-grid">${links.yards.map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener"><span><b>${esc(l.label)}</b><span class="small muted">${esc(l.note)}</span></span><span aria-hidden="true">↗</span></a>`).join("")}</div>
+    <h3>Yards near you</h3>
+    <div id="near-yards"></div>
+    <div class="link-grid" style="margin-top:8px">${links.yards.map((l) => `<a class="lnk" href="${esc(l.url)}" target="_blank" rel="noopener"><span><b>${esc(l.label)}</b><span class="small muted">${esc(l.note)}</span></span><span aria-hidden="true">↗</span></a>`).join("")}</div>
     <p class="small fit-tip"><b>Fit check:</b> ${esc(fitTip(part.rule))}</p>`;
+  renderNearYards();
   $("#copy-donors")?.addEventListener("click", async (e) => {
     const b = e.currentTarget;
     try { await navigator.clipboard.writeText(donorText); b.textContent = "Copied ✓"; }
     catch { b.textContent = "Couldn't copy — long-press to select"; }
     setTimeout(() => (b.textContent = "Copy donor list"), 2000);
   });
+}
+
+// ---------- yards near you (directory + links; no inventory crawling) ----------
+const R_MI = 3958.8;
+function miles(a, b) {
+  const r = (d) => (d * Math.PI) / 180;
+  const dLat = r(b[0] - a[0]), dLon = r(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLon / 2) ** 2;
+  return 2 * R_MI * Math.asin(Math.sqrt(h));
+}
+async function renderNearYards() {
+  const el = $("#near-yards");
+  if (!el) return;
+  const home = store.get("home", null);
+  if (!home) {
+    el.innerHTML = `<div class="pbox"><p class="small" style="margin:0 0 8px">Enter your ZIP to list the Pull-A-Part, U-Pull-&amp;-Pay and Pick-n-Pull yards near you, with one-tap links to their inventory.</p>
+      <form class="row" id="zip-form"><input id="zip-in" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="postal-code" placeholder="ZIP code" aria-label="ZIP code"><button class="primary" type="submit">Find yards</button></form>
+      ${"geolocation" in navigator ? `<button class="link small" id="geo-btn" type="button">Use my current location</button>` : ""}
+      <div class="small muted" id="zip-msg"></div></div>`;
+    $("#zip-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const z = $("#zip-in").value.replace(/\D/g, "");
+      if (z.length !== 5) { $("#zip-msg").textContent = "Enter a 5-digit ZIP code."; return; }
+      const zips = await getJSON("data/geo/zip3.json").catch(() => ({}));
+      const ll = zips[z.slice(0, 3)];
+      if (!ll) { $("#zip-msg").textContent = "That ZIP isn't in our list — try a nearby one."; return; }
+      store.set("home", { ll, label: `ZIP ${z}` });
+      renderNearYards();
+    });
+    $("#geo-btn")?.addEventListener("click", () => {
+      $("#zip-msg").textContent = "Finding your location…";
+      navigator.geolocation.getCurrentPosition(
+        (p) => { store.set("home", { ll: [+p.coords.latitude.toFixed(3), +p.coords.longitude.toFixed(3)], label: "your location" }); renderNearYards(); },
+        () => { $("#zip-msg").textContent = "Location unavailable — enter a ZIP instead."; },
+        { timeout: 10000, maximumAge: 3600e3 });
+    });
+    return;
+  }
+  const yards = await getJSON("data/yards.json").catch(() => []);
+  const near = yards.filter((y) => y.ll).map((y) => ({ ...y, d: miles(home.ll, y.ll) })).sort((a, b) => a.d - b.d);
+  const within = near.filter((y) => y.d <= 150).slice(0, 8);
+  const list = within.length ? within : near.slice(0, 3);
+  el.innerHTML = `<div class="small muted near-head">Nearest to ${esc(home.label)} · <button class="link small" id="zip-change" type="button">Change</button></div>
+    ${within.length ? "" : `<p class="small muted" style="margin:4px 0 8px">No Pull-A-Part, U-Pull-&amp;-Pay or Pick-n-Pull yard within 150 miles — the closest are below. Car-Part.com and LKQ cover more areas.</p>`}
+    <ul class="list yard-list">${list.map((y) => `<li>
+      <div class="yard-top"><span><b>${esc(y.chain)} ${esc(y.name)}</b>${y.state ? `<span class="small muted">, ${esc(y.state)}</span>` : ""}</span><span class="dist">${Math.round(y.d)} mi</span></div>
+      <div class="yard-actions">
+        ${y.new ? `<a class="btn-s" href="${esc(y.new)}" target="_blank" rel="noopener">New this week ↗</a>` : ""}
+        <a class="btn-s" href="${esc(y.search)}" target="_blank" rel="noopener">Search inventory ↗</a>
+        ${y.page && y.chain === "Pick-n-Pull" ? `<a class="btn-s" href="${esc(y.page)}" target="_blank" rel="noopener">Yard info ↗</a>` : ""}
+      </div></li>`).join("")}</ul>
+    <p class="small muted" style="margin:6px 0 0">Look for the donor models above. Yards update inventory daily; Jess Car doesn't read their inventory, it just takes you there.</p>`;
+  $("#zip-change").addEventListener("click", () => { store.set("home", null); renderNearYards(); });
 }
 
 // ---------- notes / fixes (per vehicle, local only) ----------

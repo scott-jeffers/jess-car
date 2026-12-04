@@ -228,10 +228,8 @@ export function partLinks(ctx, part) {
       { label: "OEM part number", url: `https://www.google.com/search?q=${encodeURIComponent(`${ymm} ${part.q} OEM part number`)}`, note: "Find the genuine part # to compare" },
     ],
     yards: [
-      { label: "Car-Part.com", url: "https://www.car-part.com/", note: "Full-service recyclers: priced, graded, shipped" },
-      { label: "Row52 (Pick-n-Pull)", url: "https://row52.com/Search/", note: "Self-service: cars with row + date added" },
-      { label: "LKQ Pick Your Part", url: "https://www.pyp.com/inventory/", note: "Self-service, 70+ yards" },
-      { label: "Pull-A-Part", url: "https://www.pullapart.com/inventory/", note: "Self-service, new arrivals" },
+      { label: "Car-Part.com", url: "https://www.car-part.com/", note: "Full-service recyclers near your ZIP: priced, graded, shipped" },
+      { label: "LKQ Pick Your Part", url: "https://www.pyp.com/", note: "Self-service, 70+ yards — pick your nearest location" },
     ],
   };
 }
