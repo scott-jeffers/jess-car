@@ -225,6 +225,26 @@ function renderEngine(v) {
   renderParts(v);
 }
 
+// ---------- icons (one consistent line style; no emoji) ----------
+const ICON = {
+  alert: '<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  oil: '<path d="M12 3s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11z"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>',
+  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+};
+const icon = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ""}</svg>`;
+
+// Human dates: "May 22, 2026" (accepts ISO, "MM/DD/YYYY", or NHTSA "dd/mm/yyyy" via fmtDate)
+function niceDate(s) {
+  if (!s || s === "None") return "";
+  const d = new Date(/^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) + "T12:00:00" : s);
+  return isNaN(d) ? String(s) : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
 // ---------- section navigation, collapsible cards, at-a-glance ----------
 const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["maint", "Maintenance"], ["parts", "Parts"], ["tsbs", "TSBs"], ["complaints", "Complaints"],
   ["investigations", "Investigations"], ["fuel", "Fuel & drivetrain"], ["ratings", "Crash ratings"], ["notes", "Notes"]];
@@ -261,7 +281,7 @@ function openSection(id) {
   const el = $("#" + id);
   if (!el) return;
   if (el.classList.contains("collapsed")) toggleSection(el, true);
-  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
 let secObserver;
 function setupSections() {
@@ -282,7 +302,7 @@ function setupSections() {
     if (!vis) return;
     nav.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.sec === vis.id));
     const on = nav.querySelector("a.on");
-    if (on) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
+    if (on) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.clientWidth / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, { rootMargin: "-120px 0px -60% 0px" });
   SECTIONS.forEach(([id]) => { const el = $("#" + id); if (el) secObserver.observe(el); });
 }
@@ -303,18 +323,18 @@ function updateGlance() {
   const rc = g.recalls;
   if (rc) {
     const urgent = rc.filter((r) => r.parkIt || r.parkOutSide);
-    if (urgent.length) rows.push(["bad", "⚠", `${urgent[0].parkIt ? "Park-it" : "Park-outside"} recall: ${title(String(urgent[0].Component || "").split(":").pop())}${urgent.length > 1 ? ` (+${urgent.length - 1} more)` : ""}`, "recalls"]);
-    else if (rc.length) rows.push(["warn", "!", `${rc.length} recall${rc.length > 1 ? "s" : ""} on file — confirm whether ${rc.length > 1 ? "they're" : "it's"} done for this VIN`, "recalls"]);
-    else rows.push(["good", "✓", "No recalls on file for this year/model", "recalls"]);
+    if (urgent.length) rows.push(["bad", "alert", `${urgent[0].parkIt ? "Park-it" : "Park-outside"} recall: ${title(String(urgent[0].Component || "").split(":").pop())}${urgent.length > 1 ? ` (+${urgent.length - 1} more)` : ""}`, "recalls"]);
+    else if (rc.length) rows.push(["warn", "alert", `${rc.length} recall${rc.length > 1 ? "s" : ""} on file — confirm whether ${rc.length > 1 ? "they're" : "it's"} done for this VIN`, "recalls"]);
+    else rows.push(["good", "check", "No recalls on file for this year/model", "recalls"]);
   }
-  if (g.maint) rows.push(["", "🛢", `Oil: every ${g.maint.expert.toLocaleString()} mi${g.maint.differs ? ` (manufacturer: up to ${g.maint.oem.miles.toLocaleString()})` : ""}`, "maint"]);
+  if (g.maint) rows.push(["", "oil", `Oil: every ${g.maint.expert.toLocaleString()} mi${g.maint.differs ? ` (manufacturer: up to ${g.maint.oem.miles.toLocaleString()})` : ""}`, "maint"]);
   const topUp = g.maint?.upgrades?.find((u) => u.p === "high" && u.src === "Known issue");
-  if (topUp) rows.push(["warn", "🔧", `Known issue: ${topUp.t}`, "maint"]);
-  if (g.mined?.length) rows.push(["", "📋", `Most-reported problem: ${g.mined[0][0]} (${g.mined[0][2]} of ${g.complaints} complaints)`, "complaints"]);
+  if (topUp) rows.push(["warn", "wrench", `Known issue: ${topUp.t}`, "maint"]);
+  if (g.mined?.length) rows.push(["", "list", `Most-reported problem: ${g.mined[0][0]} (${g.mined[0][2]} of ${g.complaints} complaints)`, "complaints"]);
   const openInv = (g.inv || []).filter((i) => !i.dateClosed || i.dateClosed === "None");
-  if (openInv.length) rows.push(["warn", "🔍", `Open NHTSA investigation: ${openInv[0].subject}`, "investigations"]);
+  if (openInv.length) rows.push(["warn", "search", `Open NHTSA investigation: ${openInv[0].subject}`, "investigations"]);
   el.innerHTML = rows.length
-    ? rows.map(([cls, icon, text, sec]) => `<li><a href="#" data-go="${sec}" class="${cls}"><span class="gi" aria-hidden="true">${icon}</span><span>${esc(text)}</span></a></li>`).join("")
+    ? rows.map(([cls, ic, text, sec]) => `<li><a href="#" data-go="${sec}" class="${cls}"><span class="gi">${icon(ic)}</span><span>${esc(text)}</span><span class="go" aria-hidden="true">›</span></a></li>`).join("")
     : `<li class="muted small">Loading…</li>`;
   el.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openSection(a.dataset.go); }));
 }
@@ -331,17 +351,19 @@ function renderVehicle(v) {
     <div class="card o-head" id="overview">
       <div class="vh-head">
         <div>
-          <h2>${esc(vName(v))}</h2>
-          <div class="sub">${esc([v.trim, v.series].filter(Boolean).join(" · "))}</div>
-          ${v.vin ? `<div class="vin-mono">${esc(v.vin)}</div>` : ""}
+          <h2 class="vh-title">${esc(vName(v))}</h2>
+          ${[v.trim, v.series].filter(Boolean).length ? `<div class="sub">${esc([...new Set([v.trim, v.series].filter(Boolean))].join(", "))}</div>` : ""}
+          ${v.vin ? `<div class="vin-mono" title="VIN">${esc(v.vin)}</div>` : ""}
         </div>
-        <button id="save-btn" class="${saved ? "" : "primary"}">${saved ? "Saved ✓" : "Save"}</button>
       </div>
       ${v.vin && !v.checkOk ? `<p class="hint"><span class="tag warn">Check digit</span>The 9th character doesn't validate. Normal for non-North-American VINs; otherwise re-check for a typo.</p>` : ""}
       ${r?.ErrorCode && !/^0/.test(r.ErrorCode) && v.checkOk ? `<p class="hint">${esc(r.ErrorText)}</p>` : ""}
       <div class="eng-sum" id="eng-sum">${r ? esc(engineSummary(v)) : ""}</div>
-      ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs</b></summary><div class="body"><div id="eng-wrap">${engineBlock(v)}</div>${specRows(r, v)}</div></details>` : ""}
-      <button id="codes-btn" class="link small" type="button">Look up trouble codes for this ${esc(title(v.make))} ›</button>
+      <div class="vh-actions">
+        <button id="save-btn" class="btn-sec${saved ? " on" : ""}" type="button" aria-pressed="${saved}">${icon("star")}${saved ? "Saved" : "Save to garage"}</button>
+        <button id="codes-btn" class="btn-sec" type="button">${icon("code")}Trouble codes</button>
+      </div>
+      ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs & engine details</b></summary><div class="body"><div id="eng-wrap">${engineBlock(v)}</div>${specRows(r, v)}</div></details>` : ""}
     </div>
     <div class="card glance" id="glance"><h2>At a glance</h2><ul class="glance-list"><li class="muted small">Loading…</li></ul></div>
     </div>
@@ -499,7 +521,7 @@ function renderRecalls(list) {
       ${r.parkIt ? `<span class="tag bad">Park it</span>` : ""}${r.parkOutSide ? `<span class="tag bad">Park outside</span>` : ""}${r.overTheAirUpdate ? `<span class="tag good">OTA fix</span>` : ""}
       <b>${esc(title(String(r.Component || "").split(":").pop()))}</b>
       <div class="small muted">${esc(title(String(r.Component || "").split(":").slice(0, -1).join(" › ")))}</div>
-      <div class="small muted">${esc(r.NHTSACampaignNumber)} · ${esc(fmtDate(r.ReportReceivedDate))}</div>
+      <div class="small muted"><span class="mono">${esc(r.NHTSACampaignNumber)}</span> · ${esc(niceDate(fmtDate(r.ReportReceivedDate)))}</div>
     </summary><div class="body">
       <p>${esc(r.Summary)}</p>
       ${r.Consequence ? `<p><b>Risk:</b> ${esc(r.Consequence)}</p>` : ""}
@@ -546,7 +568,7 @@ function renderComplaints(v, list) {
       <li><details class="item"><summary>
         ${c.crash ? `<span class="tag bad">Crash</span>` : ""}${c.fire ? `<span class="tag bad">Fire</span>` : ""}${sameConfig(c) ? `<span class="tag good">Same config</span>` : ""}
         <b>${esc(title(c.components))}</b>
-        <div class="small muted">${esc(c.dateComplaintFiled || "")}${c.odiNumber ? ` · ODI ${esc(c.odiNumber)}` : ""}</div>
+        <div class="small muted">${esc(niceDate(c.dateComplaintFiled))}${c.odiNumber ? ` · <span class="mono">ODI ${esc(c.odiNumber)}</span>` : ""}</div>
       </summary><div class="body"><p style="white-space:pre-wrap">${esc(c.summary)}</p></div></details></li>`).join("")
       || `<li class="muted">Nothing matches.</li>`;
     $("#c-more").style.display = rows.length > shown ? "" : "none";
@@ -718,7 +740,7 @@ function renderInvestigations(nv) {
     const open = !i.dateClosed || i.dateClosed === "None";
     return `<li><details class="item"><summary>
       <span class="tag ${open ? "warn" : ""}">${open ? "Open" : "Closed"}</span><b>${esc(i.subject)}</b>
-      <div class="small muted">${esc(i.nhtsaActionNumber)} · ${esc(TYPE[i.type] || i.type || "")} · opened ${esc(String(i.dateOpened).slice(0, 10))}${!open ? ` · closed ${esc(String(i.dateClosed).slice(0, 10))}` : ""}</div>
+      <div class="small muted"><span class="mono">${esc(i.nhtsaActionNumber)}</span> · ${esc(TYPE[i.type] || i.type || "")} · opened ${esc(niceDate(i.dateOpened))}${!open ? `, closed ${esc(niceDate(i.dateClosed))}` : ""}</div>
     </summary><div class="body"><p style="white-space:pre-wrap">${esc(stripHtml(i.summary))}</p></div></details></li>`;
   }).join("")}</ul>`;
 }
@@ -749,7 +771,7 @@ async function loadTsbs(v, nv) {
       const head = s.length > 150 ? s.slice(0, 150).replace(/\s+\S*$/, "") + "…" : s;
       return `<li><details class="item tsb" data-id="${esc(m.nhtsaIdNumber)}"><summary>
         <b class="small" style="font-weight:600">${esc(head)}</b>
-        <div class="small muted">${esc(m.manufacturerCommunicationNumber || "")} · ${esc(String(m.communicationDate).slice(0, 10))}${m.components?.[0] ? ` · ${esc(title(m.components[0].name))}` : ""}</div>
+        <div class="small muted"><span class="mono">${esc(m.manufacturerCommunicationNumber || "")}</span> · ${esc(niceDate(m.communicationDate))}${m.components?.[0] ? ` · ${esc(title(m.components[0].name))}` : ""}</div>
       </summary><div class="body"><p style="white-space:pre-wrap">${esc(s)}</p><div class="docs small muted">Loading documents…</div></div></details></li>`;
     }).join("") || `<li class="muted">Nothing matches.</li>`;
     $("#t-more").style.display = rows.length > shown ? "" : "none";
@@ -1222,7 +1244,16 @@ function renderHome() {
   out.innerHTML = list.length
     ? `<div class="card"><h2>Recent vehicles</h2><ul class="list home-list">${list.slice(0, 8).map((x) => `<li><button class="row-btn" data-k="${esc(vKey(x))}">
         <span><b>${esc(vName(x))}</b>${g.some((s) => vKey(s) === vKey(x)) ? ` <span class="tag">Saved</span>` : ""}<span class="small muted" style="display:block">${esc(x.vin || "No VIN")}${x.trim ? " · " + esc(x.trim) : ""}</span></span><span class="chev" aria-hidden="true">›</span></button></li>`).join("")}</ul></div>`
-    : `<div class="card empty">Enter a VIN to see recalls, service bulletins, known problems, maintenance advice and specs for that vehicle.<br><br><button class="link" id="demo">Try a sample VIN</button></div>`;
+    : `<div class="card intro">
+        <h2>Look up a vehicle</h2>
+        <p class="muted">Enter a VIN above to get its recalls, service bulletins, known problems, maintenance advice, donor cars for parts, and full specs.</p>
+        <ul class="intro-list">
+          <li>${icon("alert")}<span>Recalls, bulletins and owner complaints from NHTSA</span></li>
+          <li>${icon("wrench")}<span>Oil intervals and preventive fixes for the exact engine</span></li>
+          <li>${icon("search")}<span>Donor cars and nearby yards for used parts</span></li>
+        </ul>
+        <button class="btn-sec" id="demo" type="button">Try a sample VIN</button>
+      </div>`;
   $("#demo")?.addEventListener("click", () => { vinInput.value = "1HGCV1F35JA000000"; lookupVin("1HGCV1F35JA000000"); });
   out.querySelectorAll(".home-list [data-k]").forEach((b) => b.addEventListener("click", () => {
     const v = list.find((x) => vKey(x) === b.dataset.k);

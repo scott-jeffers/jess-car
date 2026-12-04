@@ -346,7 +346,6 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 }
 @media (min-width: 960px) and (max-width: 1100px) { .vtop { grid-template-columns: 360px 1fr; } }
 
-#codes-btn { display: block; margin-top: 4px; }
 @media (max-width: 380px) { .secnav { margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; } }
 .vtop > .card { order: 0; }
 
@@ -377,3 +376,68 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 .dist { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .yard-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .btn-s { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; }
+
+/* ================= polish pass: hierarchy, labels, icons, buttons ================= */
+/* Type scale: 12 caption · 14 secondary · 16 body · 18 section · 22 vehicle title */
+.card h2 { font-size: 18px; letter-spacing: -0.01em; }
+.card h3 { font-size: 15px; }
+.small { font-size: 13.5px; }
+.mono, .vin-mono, .code-title, #vin, #dtc { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.mono { font-size: .95em; letter-spacing: .2px; }
+
+/* Labels and tags: sentence case, no shouting */
+.lbl { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.tag { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; padding: 2px 8px; border-radius: 999px; vertical-align: 1px; }
+
+/* Header mark */
+.top h1 { display: flex; align-items: center; gap: 10px; }
+.mark { width: 26px; height: 26px; flex: none; }
+
+/* Icons */
+.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* Vehicle header card */
+.vh-title { font-size: 22px !important; line-height: 1.2; }
+.vh-head .sub { margin-top: 2px; }
+.vin-mono { margin-top: 2px; font-size: 13px; color: var(--muted); letter-spacing: .5px; }
+.eng-sum { color: var(--ink); font-weight: 600; font-size: 15px; margin-top: 10px; }
+.eng-sum:empty { display: none; }
+.vh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.btn-sec { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; font-weight: 600; }
+.btn-sec .ic { width: 17px; height: 17px; color: var(--muted); }
+.btn-sec.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.btn-sec.on .ic { color: var(--accent); fill: currentColor; }
+#specs-d { margin-top: 4px; border-top: 1px solid var(--line); }
+#specs-d > summary { padding-top: 10px; }
+
+/* VIN form: quiet secondary search option */
+.ymm summary { color: var(--muted); font-weight: 500; font-size: 14px; list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+.ymm summary::-webkit-details-marker { display: none; }
+.ymm summary::after { content: "›"; font-size: 18px; line-height: 1; transition: transform .15s; }
+.ymm[open] summary::after { transform: rotate(90deg); }
+.ymm summary:hover { color: var(--ink); }
+
+/* At a glance: consistent icons tinted by status */
+.glance-list a { align-items: center; }
+.glance-list .gi { display: inline-flex; width: 28px; height: 28px; border-radius: 8px; align-items: center; justify-content: center; background: var(--chip); color: var(--muted); }
+.glance-list .gi .ic { width: 16px; height: 16px; }
+.glance-list a.bad .gi { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.glance-list a.warn .gi { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.glance-list a.good .gi { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+.glance-list a.warn span:nth-child(2) { font-weight: 550; }
+.glance-list a > span:nth-child(2) { flex: 1; }
+.glance-list .go { color: var(--muted); font-size: 20px; line-height: 1; }
+
+/* Start screen */
+.intro h2 { font-size: 22px !important; margin-bottom: 6px; }
+.intro p { margin: 0 0 12px; }
+.intro-list { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 10px; }
+.intro-list li { display: flex; gap: 10px; align-items: center; font-size: 15px; }
+.intro-list .ic { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+@media (min-width: 960px) { #vin-form .ymm { align-self: center; } #vin-form .ymm[open] { align-self: start; } }
+#vin-form .ymm > summary { min-height: 44px; display: flex; align-items: center; }
