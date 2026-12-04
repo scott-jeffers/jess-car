@@ -441,3 +441,34 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 
 @media (min-width: 960px) { #vin-form .ymm { align-self: center; } #vin-form .ymm[open] { align-self: start; } }
 #vin-form .ymm > summary { min-height: 44px; display: flex; align-items: center; }
+
+/* ---------------- mobile polish: solid tab bar, pinned car, slim lookup, chip fades ---------------- */
+.tabbar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px 0 var(--line); }
+
+.top { display: flex; align-items: center; gap: 10px; }
+.top h1 { flex: 1; min-width: 0; }
+.top-car { display: none; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 26px; }
+.top-car b { font-weight: 700; }
+.top-car span { opacity: .65; font-size: 14px; }
+.top-btn { display: none; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 0;
+  background: rgba(255,255,255,.12); color: var(--top-ink); font-size: 14px; font-weight: 600; }
+.top-btn .ic { width: 16px; height: 16px; }
+@media (max-width: 959px) {
+  body.has-car[data-tab="vehicle"]:not(.vin-open) #vin-form { display: none; }
+  body.has-car:not(.vin-open) .top-btn { display: inline-flex; }
+  body.has-car.car-pinned[data-tab="vehicle"] .top h1 { flex: none; }
+  body.has-car.car-pinned[data-tab="vehicle"] .top h1 .ttl { display: none; }
+  body.has-car.car-pinned[data-tab="vehicle"] .top-car { display: block; }
+}
+@media (max-width: 359px) { .top-btn { padding: 0 10px; font-size: 13px; } }
+
+/* chip strip: sticky wrapper with edge fades */
+.secwrap { position: sticky; top: var(--top-h); z-index: 4; margin: 0 -12px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.secwrap .secnav { position: static; margin: 0; border: 0; border-radius: 0; background: none; }
+.secwrap::before, .secwrap::after { content: ""; position: absolute; top: 0; bottom: 1px; width: 32px; pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 1; }
+.secwrap::before { left: 0; background: linear-gradient(to right, var(--bg), transparent); }
+.secwrap::after { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
+.secwrap.fl::before, .secwrap.fr::after { opacity: 1; }
+@media (max-width: 380px) { .secwrap { margin-left: -8px; margin-right: -8px; } .secwrap .secnav { margin: 0; } }
+@media (min-width: 960px) { .secwrap { margin: 0 0 12px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; } }
+@media (prefers-reduced-motion: reduce) { .secwrap::before, .secwrap::after { transition: none; } }

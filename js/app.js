@@ -52,6 +52,7 @@ function showTab(name) {
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", on);
   });
+  document.body.dataset.tab = name;
   if (name === "garage") renderGarage();
   window.scrollTo(0, 0);
 }
@@ -77,6 +78,14 @@ const cleanVin = (s) => norm(s).replace(/[IOQ]/g, (c) => ({ I: "1", O: "0", Q: "
 const vinInput = $("#vin");
 const out = $("#vehicle-out");
 
+$("#new-lookup").addEventListener("click", () => {
+  if (document.body.dataset.tab !== "vehicle") showTab("vehicle");
+  document.body.classList.add("vin-open");
+  window.scrollTo(0, 0);
+  const vin = $("#vin");
+  vin.focus();
+  vin.select();
+});
 $("#vin-form").addEventListener("submit", (e) => {
   e.preventDefault();
   vinInput.blur();
@@ -91,6 +100,7 @@ $("#vin-form").addEventListener("submit", (e) => {
 
 async function lookupVin(vin) {
   location.hash = "vin=" + vin;
+  renderSeq++; // drop late responses for the previous vehicle
   out.innerHTML = `<div class="loading">Decoding ${esc(vin)}…</div>`;
   try {
     const data = await getJSON(`${VPIC}/DecodeVinValues/${vin}?format=json`);
@@ -305,7 +315,25 @@ function setupSections() {
     if (on) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.clientWidth / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, { rootMargin: "-120px 0px -60% 0px" });
   SECTIONS.forEach(([id]) => { const el = $("#" + id); if (el) secObserver.observe(el); });
+  // Edge fades show the chip strip scrolls sideways.
+  const wrap = nav.parentElement;
+  const fade = () => {
+    wrap.classList.toggle("fl", nav.scrollLeft > 4);
+    wrap.classList.toggle("fr", nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4);
+  };
+  nav.addEventListener("scroll", fade, { passive: true });
+  fade();
+  if (!setupSections.rz) { setupSections.rz = true; addEventListener("resize", () => { const w = out.querySelector(".secwrap"); w && w.firstElementChild.dispatchEvent(new Event("scroll")); }); }
+  // Once the vehicle name scrolls under the header, show it in the header.
+  pinObserver?.disconnect();
+  const title = out.querySelector(".vh-title");
+  if (title) {
+    pinObserver = new IntersectionObserver(([x]) => document.body.classList.toggle("car-pinned", !x.isIntersecting && x.boundingClientRect.top < 100),
+      { rootMargin: `-${Math.round($(".top").getBoundingClientRect().height)}px 0px 0px 0px` });
+    pinObserver.observe(title);
+  }
 }
+let pinObserver;
 // One delegated handler for all collapsible headings (click + keyboard)
 out.addEventListener("click", (e) => {
   const h = e.target.closest(".card.sec > h2");
@@ -347,6 +375,10 @@ function renderVehicle(v) {
   const saved = isSaved(v);
   const r = v.raw;
   $("#vin-form").classList.add("compact");
+  document.body.classList.add("has-car");
+  document.body.classList.remove("vin-open", "car-pinned");
+  $("#top-car b").textContent = vName(v);
+  $("#top-car span").textContent = v.trim || "";
   out.innerHTML = `<div class="vtop">
     <div class="card o-head" id="overview">
       <div class="vh-head">
@@ -367,7 +399,7 @@ function renderVehicle(v) {
     </div>
     <div class="card glance" id="glance"><h2>At a glance</h2><ul class="glance-list"><li class="muted small">Loading…</li></ul></div>
     </div>
-    <nav class="secnav" aria-label="Sections">${SECTIONS.filter(([id]) => id !== "fuel" || r).map(([id, label]) => `<a href="#" data-sec="${id}">${label}<span class="n"></span></a>`).join("")}</nav>
+    <div class="secwrap"><nav class="secnav" aria-label="Sections">${SECTIONS.filter(([id]) => id !== "fuel" || r).map(([id, label]) => `<a href="#" data-sec="${id}">${label}<span class="n"></span></a>`).join("")}</nav></div>
     <div class="vcols"><div class="vcol vcol-l">
     <div id="model-pick" class="o-pick"></div>
     <div class="card sec o-maint${secClosed("maint")}" id="maint"></div>
@@ -1238,6 +1270,7 @@ function bindRelated() {
 // ---------- home: recent + saved vehicles ----------
 function renderHome() {
   $("#vin-form").classList.remove("compact");
+  document.body.classList.remove("has-car", "car-pinned", "vin-open");
   const g = store.get("garage", []), r = store.get("recent", []);
   const seen = new Set(), list = [];
   for (const x of [...r, ...g]) { const k = vKey(x); if (!seen.has(k)) { seen.add(k); list.push(x); } }
