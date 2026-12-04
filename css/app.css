@@ -478,3 +478,17 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 @media (max-width: 380px) { .secwrap { margin-left: -8px; margin-right: -8px; } .secwrap .secnav { margin: 0; } }
 @media (min-width: 960px) { .secwrap { margin: 0 0 12px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; } }
 @media (prefers-reduced-motion: reduce) { .secwrap::before, .secwrap::after { transition: none; } }
+
+/* ---------------- section icons + status color (color only when it means something) ---------------- */
+.card.sec > h2 { gap: 12px; }
+.sic { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
+.sic .ic { width: 17px; height: 17px; }
+.card.sec[data-st] { --st: var(--muted); box-shadow: inset 4px 0 0 var(--st); }
+.card.sec[data-st="bad"] { --st: var(--bad); }
+.card.sec[data-st="warn"] { --st: var(--warn); }
+.card.sec[data-st="good"] { --st: var(--good); }
+.card.sec[data-st] .sic { color: var(--st); background: color-mix(in srgb, var(--st) 15%, transparent); }
+/* collapsed sections are just their heading row */
+.card.sec.collapsed { padding-bottom: 0; }
+.same-cfg { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; font-weight: 500; }
+.card.sec.collapsed > :not(h2) { display: none !important; }

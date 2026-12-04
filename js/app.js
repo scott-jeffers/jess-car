@@ -245,6 +245,12 @@ const ICON = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>',
   code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/>',
+  doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M3 21h13M15 10h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3M7 8h5"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+  note: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
 };
 const icon = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ""}</svg>`;
 
@@ -270,12 +276,28 @@ function setCount(id, n, flag) {
   const card = $("#" + id);
   if (card) { if (typeof n === "number") card.dataset.count = n; else delete card.dataset.count; card.classList.toggle("flag", !!flag); syncHeading(card); }
 }
+// Section icons are neutral; color only appears when a section needs attention.
+const SEC_ICON = { recalls: "alert", maint: "wrench", parts: "gear", tsbs: "doc", complaints: "chat", investigations: "search", fuel: "fuel", ratings: "shield", notes: "note" };
+function secStatus(card) {
+  const n = card.dataset.count === undefined ? null : +card.dataset.count;
+  switch (card.id) {
+    case "recalls": return n == null ? "" : n > 0 ? "bad" : "good";
+    case "investigations": return card.classList.contains("flag") ? "bad" : "";
+    case "tsbs": case "complaints": return n > 0 ? "warn" : "";
+    case "ratings": return card.dataset.rst || "";
+    default: return "";
+  }
+}
 function syncHeading(card) {
   const h = card.querySelector(":scope > h2");
   if (!h) return;
   h.setAttribute("role", "button");
   h.tabIndex = 0;
   h.setAttribute("aria-expanded", String(!card.classList.contains("collapsed")));
+  const ic = SEC_ICON[card.id];
+  if (ic && !h.querySelector(".sic")) h.insertAdjacentHTML("afterbegin", `<span class="sic" aria-hidden="true">${icon(ic)}</span>`);
+  const st = secStatus(card);
+  if ((card.dataset.st || "") !== st) { if (st) card.dataset.st = st; else delete card.dataset.st; }
   let c = h.querySelector(".cnt");
   if (!c) { c = document.createElement("span"); c.className = "cnt"; h.appendChild(c); }
   const want = card.dataset.count ?? "";
@@ -616,7 +638,7 @@ function renderComplaints(v, list) {
       <div class="chips">${mined.map(([k, , n]) => `<button class="chip part" data-p="${esc(k)}">${esc(k)} <b>${n}</b></button>`).join("")}</div><h3>By system</h3>` : ""}
     <div>${top.map(([k, n]) => `<button class="comp bar chip" data-c="${esc(k)}" style="display:grid;width:100%;border-radius:10px;margin:4px 0;text-align:left">
       <span>${esc(title(k))}</span><b>${n}</b><div class="track"><div class="fill" style="width:${(n / max) * 100}%"></div></div></button>`).join("")}</div>
-    ${pat && same.length ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin:10px 0 0;font-weight:500"><input type="checkbox" id="c-same"> Only same-configuration VINs</label>` : ""}
+    ${pat && same.length ? `<label class="small same-cfg"><input type="checkbox" id="c-same"> Only same-configuration VINs</label>` : ""}
     <div class="small muted" id="c-count" style="margin-top:8px"></div>
     <ul class="list" id="c-list" style="margin-top:4px"></ul>
     <button class="link" id="c-more"></button>`;
@@ -748,9 +770,11 @@ const stripHtml = (h) => { const t = document.createElement("div"); t.innerHTML 
 function renderRatings(nv) {
   const el = $("#ratings");
   const rated = nv?.vehicles.filter((x) => x.safetyRatings?.crashTestRatings?.length) || [];
-  if (!rated.length) { el.innerHTML = `<h2>Crash test ratings</h2><p class="small muted">Not rated by NHTSA for this year/model.</p>`; return; }
+  if (!rated.length) { el.dataset.rst = ""; el.innerHTML = `<h2>Crash test ratings</h2><p class="small muted">Not rated by NHTSA for this year/model.</p>`; return; }
   const LABEL = { overall: "Overall", frontOverall: "Frontal", sideOverall: "Side", rolloverOverall: "Rollover" };
   const stars = (n) => (/^\d$/.test(n) ? `<span class="stars" aria-label="${n} stars">${"★".repeat(+n)}<span class="off">${"★".repeat(5 - +n)}</span></span>` : `<span class="muted small">${esc(n || "Not rated")}</span>`);
+  const overall = rated.map((x) => (x.safetyRatings.crashTestRatings.find((r) => r.type === "overall")?.ratings || []).find((r) => r.position === "overall")?.rating).filter((r) => /^\d$/.test(r)).map(Number);
+  el.dataset.rst = !overall.length ? "" : Math.min(...overall) >= 5 ? "good" : Math.min(...overall) <= 3 ? "warn" : "";
   el.innerHTML = `<h2>Crash test ratings</h2>${rated.slice(0, 4).map((x) => {
     const g = x.safetyRatings.crashTestRatings.find((r) => r.type === "overall") || x.safetyRatings.crashTestRatings[0];
     const rs = (g.ratings || []).filter((r) => LABEL[r.position]);
