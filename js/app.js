@@ -12,6 +12,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const title = (s) => String(s || "").toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
+const MAKE_CAPS = new Set(["BMW", "GMC", "MG", "SRT", "AMC", "BYD", "VPG", "AM GENERAL"]);
+const makeName = (m) => (MAKE_CAPS.has(String(m || "").toUpperCase()) ? String(m).toUpperCase() : title(m));
 
 // ---------- storage (localStorage can throw in some Safari modes) ----------
 const store = {
@@ -25,13 +27,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchJSON(url, tries = 2) {
   for (let i = 0; ; i++) {
     let r;
-    try { r = await fetch(url, /fueleconomy\.gov/.test(url) ? { headers: { Accept: "application/json" } } : undefined); } catch (e) { if (i + 1 >= tries) throw e; await sleep(700); continue; }
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl && setTimeout(() => ctl.abort(), 20000);
+    try { r = await fetch(url, { signal: ctl?.signal, ...(/fueleconomy\.gov/.test(url) ? { headers: { Accept: "application/json" } } : {}) }); }
+    catch (e) { clearTimeout(timer); if (i + 1 >= tries) throw ctl?.signal.aborted ? Object.assign(new Error("no response"), { status: 0 }) : e; await sleep(700); continue; }
+    clearTimeout(timer);
     if (r.ok) return r.json();
     const err = Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
     if (i + 1 >= tries || r.status < 500) throw err;
     await sleep(700); // retry transient 5xx only
   }
 }
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("slow"), { status: 0 })), ms))]);
 function getJSON(url) {
   if (memo.has(url)) return memo.get(url);
   const p = fetchJSON(url);
@@ -98,7 +105,9 @@ $("#vin-form").addEventListener("submit", (e) => {
   lookupVin(vin);
 });
 
+let navVin = null; // VIN of the lookup in flight, so its own hash change isn't treated as navigation
 async function lookupVin(vin) {
+  navVin = vin;
   location.hash = "vin=" + vin;
   renderSeq++; // drop late responses for the previous vehicle
   out.innerHTML = `<div class="loading">Decoding ${esc(vin)}…</div>`;
@@ -127,6 +136,7 @@ async function lookupVin(vin) {
 }
 
 function lookupYmm(year, make, model) {
+  navVin = null;
   const v = { vin: null, year, make, model, series: "", trim: "", raw: null, checkOk: true, ymm: true };
   location.hash = `ymm=${encodeURIComponent([year, make, model].join("|"))}`;
   addRecent(v);
@@ -134,7 +144,7 @@ function lookupYmm(year, make, model) {
 }
 
 const vKey = (v) => v.vin || `${v.year}|${v.make}|${v.model}`;
-const vName = (v) => `${v.year} ${title(v.make)} ${v.model || ""}`.trim();
+const vName = (v) => `${v.year} ${makeName(v.make)} ${v.model || ""}`.trim();
 
 function specRows(r, v) {
   if (!r) return "";
@@ -313,7 +323,7 @@ function openSection(id) {
   if (el.classList.contains("collapsed")) toggleSection(el, true);
   el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
 }
-let secObserver;
+let secObserver, chipLock = 0;
 function setupSections() {
   out.querySelectorAll(".card.sec").forEach(syncHeading);
   // Render functions replace card contents; re-apply heading semantics when they do.
@@ -321,7 +331,12 @@ function setupSections() {
     setupSections.mo = new MutationObserver((muts) => muts.forEach((m) => m.target.classList?.contains("sec") && syncHeading(m.target)));
     setupSections.mo.observe(out, { childList: true, subtree: true });
   }
-  out.querySelectorAll(".secnav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openSection(a.dataset.sec); }));
+  out.querySelectorAll(".secnav a").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    chipLock = Date.now() + 1200;
+    a.parentElement.querySelectorAll("a").forEach((x) => x.classList.toggle("on", x === a));
+    openSection(a.dataset.sec);
+  }));
   // Highlight the section currently on screen and keep its chip visible in the strip.
   secObserver?.disconnect();
   const nav = out.querySelector(".secnav");
@@ -329,7 +344,7 @@ function setupSections() {
   secObserver = new IntersectionObserver((entries) => {
     entries.forEach((x) => (x.isIntersecting ? visible.add(x.target) : visible.delete(x.target)));
     const vis = [...visible].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
-    if (!vis) return;
+    if (!vis || Date.now() < chipLock) return;
     nav.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.sec === vis.id));
     const on = nav.querySelector("a.on");
     if (on) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.clientWidth / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -372,7 +387,7 @@ function updateGlance() {
   if (rc) {
     const urgent = rc.filter((r) => r.parkIt || r.parkOutSide);
     if (urgent.length) rows.push(["bad", "alert", `${urgent[0].parkIt ? "Park-it" : "Park-outside"} recall: ${title(String(urgent[0].Component || "").split(":").pop())}${urgent.length > 1 ? ` (+${urgent.length - 1} more)` : ""}`, "recalls"]);
-    else if (rc.length) rows.push(["warn", "alert", `${rc.length} recall${rc.length > 1 ? "s" : ""} on file — confirm whether ${rc.length > 1 ? "they're" : "it's"} done for this VIN`, "recalls"]);
+    else if (rc.length) rows.push(["warn", "alert", `${rc.length} recall${rc.length > 1 ? "s" : ""} on file — ${v.vin ? `confirm whether ${rc.length > 1 ? "they're" : "it's"} done for this VIN` : "check them against the car's VIN"}`, "recalls"]);
     else rows.push(["good", "check", "No recalls on file for this year/model", "recalls"]);
   }
   if (g.maint) rows.push(["", "oil", `Oil: every ${g.maint.expert.toLocaleString()} mi${g.maint.differs ? ` (manufacturer: up to ${g.maint.oem.miles.toLocaleString()})` : ""}`, "maint"]);
@@ -381,12 +396,21 @@ function updateGlance() {
   if (g.mined?.length) rows.push(["", "list", `Most-reported problem: ${g.mined[0][0]} (${g.mined[0][2]} of ${g.complaints} complaints)`, "complaints"]);
   const openInv = (g.inv || []).filter((i) => !i.dateClosed || i.dateClosed === "None");
   if (openInv.length) rows.push(["warn", "search", `Open NHTSA investigation: ${openInv[0].subject}`, "investigations"]);
+  if (g.down && rows.length) rows.push(["", "alert", "NHTSA isn't responding right now — recalls may be missing. Tap to retry.", "retry"]);
   el.innerHTML = rows.length
     ? rows.map(([cls, ic, text, sec]) => `<li><a href="#" data-go="${sec}" class="${cls}"><span class="gi">${icon(ic)}</span><span>${esc(text)}</span><span class="go" aria-hidden="true">›</span></a></li>`).join("")
-    : `<li class="muted small">Loading…</li>`;
-  el.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openSection(a.dataset.go); }));
+    : g.down ? `<li class="small muted">NHTSA isn't responding right now. <button class="link small retry" type="button">Try again</button></li>` : `<li class="muted small">Loading…</li>`;
+  el.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); if (a.dataset.go === "retry") retrySafety(); else openSection(a.dataset.go); }));
 }
 
+function retrySafety() {
+  const v = curVehicle;
+  if (!v) return;
+  for (const k of [...memo.keys()]) if (k.includes("api.nhtsa.gov")) memo.delete(k);
+  glanceData.down = false; updateGlance();
+  fetchSafety(v, v._model || v.model);
+}
+out.addEventListener("click", (e) => { if (e.target.closest(".retry")) { e.preventDefault(); retrySafety(); } });
 function renderVehicle(v) {
   v._seq = ++renderSeq;
   v._req = 0;
@@ -434,7 +458,7 @@ function renderVehicle(v) {
     <div class="card sec o-inv${secClosed("investigations")}" id="investigations"><h2>Defect investigations</h2><div class="loading" role="status">Loading…</div></div>
     </div></div>
     <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>`;
-  $("#save-btn").addEventListener("click", () => { toggleSave(v); renderVehicle(v); });
+  $("#save-btn").addEventListener("click", () => { toggleSave(v); syncSaveBtn(v); });
   setCodeVehicle(v);
   $("#specs-d")?.addEventListener("toggle", (e) => store.set("specsOpen", e.target.open));
   bindEngine(v);
@@ -526,7 +550,10 @@ async function loadSafetyData(v) {
   if (chosen !== remembered) fetchSafety(v, chosen);
 }
 
+const nhtsaDown = (what, e) => `<p class="error">${e?.status === 0 || e?.status >= 500 ? `NHTSA isn't responding right now, so ${what} couldn't load.` : `Couldn't load ${what} (${esc(e?.message || "error")}).`}</p><button class="btn-sec retry" type="button">Try again</button>`;
 async function fetchSafety(v, model) {
+  v._model = model;
+  glanceData.down = false;
   $("#recalls").innerHTML = `<h2>Recalls</h2><div class="loading" role="status">Loading…</div>`;
   $("#complaints").innerHTML = `<h2>Owner complaints</h2><div class="loading" role="status">Loading…</div>`;
   setCount("recalls", "…"); setCount("complaints", "…");
@@ -543,7 +570,7 @@ async function fetchSafety(v, model) {
   const live = () => !stale(v) && v._req === req;
   firstHit("recalls/recallsByVehicle")
     .then((l) => live() && renderRecalls(l))
-    .catch((e) => { if (!live()) return; $("#recalls").innerHTML = `<h2>Recalls</h2><p class="error">Couldn't load recalls (${esc(e.message)}).</p>`; setCount("recalls", "–"); });
+    .catch((e) => { if (!live()) return; $("#recalls").innerHTML = `<h2>Recalls</h2>${nhtsaDown("recalls", e)}`; setCount("recalls", "–"); glanceData.down = true; updateGlance(); });
 
   setCount("tsbs", "…");
   nhtsaVehicle(v, model).then((nv) => {
@@ -553,7 +580,7 @@ async function fetchSafety(v, model) {
 
   firstHit("complaints/complaintsByVehicle")
     .then((list) => live() && renderComplaints(v, list))
-    .catch((e) => { if (!live()) return; $("#complaints").innerHTML = `<h2>Owner complaints</h2><p class="error">Couldn't load complaints (${esc(e.message)}).</p>`; setCount("complaints", "–"); });
+    .catch((e) => { if (!live()) return; $("#complaints").innerHTML = `<h2>Owner complaints</h2>${nhtsaDown("complaints", e)}`; setCount("complaints", "–"); });
 }
 
 const fmtDate = (s) => {
@@ -909,7 +936,7 @@ function maintCtx(v) {
 function renderMaint(v) {
   const el = $("#maint");
   if (!el) return;
-  if (!v.raw) { glanceData.maint = null; el.innerHTML = `<h2>Maintenance & prevention</h2><p class="small muted">Look up by VIN to get an engine-specific oil schedule and preventive upgrades.</p>`; return; }
+  if (!v.raw) { glanceData.maint = null; el.innerHTML = `<h2>Maintenance & prevention</h2><p class="small muted">Look up by VIN to get an engine-specific oil schedule and preventive upgrades.</p>`; queueMicrotask(() => renderParts(v)); return; }
   const m = maintenancePlan(maintCtx(v));
   const mi = (n) => (n ? `${n.toLocaleString()} mi` : "—");
   glanceData.maint = m; updateGlance();
@@ -985,7 +1012,7 @@ async function showPart(v, ctx, id) {
   const conf = { high: ["good", "Strong match"], med: ["warn", "Likely — verify"] };
   const donorText = groups.flatMap((g) => g.rows.map((r) => `${r.name} (${r.years})`)).join("\n");
   outEl.innerHTML = `
-    <h3 style="margin-top:14px">${esc(part.label)} <span class="small muted" style="font-weight:500">for ${esc(`${v.year} ${title(v.make)} ${v.model}`)}</span></h3>
+    <h3 style="margin-top:14px">${esc(part.label)} <span class="small muted" style="font-weight:500">for ${esc(vName(v))}</span></h3>
     <div class="price-grid">
       <div class="pbox"><div class="lbl">Self-serve yard price</div>
         ${part.yard.map(([l, p, c]) => `<div class="prow"><span>${esc(l)}</span><b>${money(p)}</b></div>${c ? `<div class="small muted pcore">+ ${money(c)} core, refunded when you return the old part</div>` : ""}`).join("")}
@@ -1092,18 +1119,26 @@ function renderNotes(v) {
     const l = notesFor(v);
     l.unshift({ t: Date.now(), text, miles: $("#note-miles").value.replace(/\D/g, "") });
     saveNotes(v, l);
-    if (!isSaved(v)) toggleSave(v);
-    renderVehicle(v);
+    if (!isSaved(v)) { toggleSave(v); syncSaveBtn(v); }
+    renderNotes(v);
   });
   el.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => {
     if (!confirm("Delete this note?")) return;
-    const l = notesFor(v); l.splice(+b.dataset.del, 1); saveNotes(v, l); renderVehicle(v);
+    const l = notesFor(v); l.splice(+b.dataset.del, 1); saveNotes(v, l); renderNotes(v);
   }));
 }
 
 // ---------- garage ----------
 const slim = (v) => ({ vin: v.vin, year: v.year, make: v.make, model: v.model, series: v.series, trim: v.trim, ymm: !!v.ymm });
 const isSaved = (v) => store.get("garage", []).some((g) => vKey(g) === vKey(v));
+function syncSaveBtn(v) {
+  const b = $("#save-btn");
+  if (!b) return;
+  const on = isSaved(v);
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-pressed", String(on));
+  b.innerHTML = `${icon("star")}${on ? "Saved" : "Save to garage"}`;
+}
 function toggleSave(v) {
   let g = store.get("garage", []);
   g = isSaved(v) ? g.filter((x) => vKey(x) !== vKey(v)) : [slim(v), ...g];
@@ -1119,7 +1154,7 @@ function renderGarage() {
   const el = $("#garage-out");
   const g = store.get("garage", []), r = store.get("recent", []).filter((x) => !g.some((s) => vKey(s) === vKey(x)));
   const item = (v) => `<li><button class="link" style="text-align:left;width:100%;color:inherit" data-k="${esc(vKey(v))}">
-      <b>${esc(vName(v))}</b> ${notesFor(v).length ? `<span class="tag">${notesFor(v).length} notes</span>` : ""}
+      <b>${esc(vName(v))}</b> ${notesFor(v).length ? `<span class="tag">${notesFor(v).length} note${notesFor(v).length === 1 ? "" : "s"}</span>` : ""}
       <div class="small muted">${esc(v.vin || "No VIN")}${v.trim ? " · " + esc(v.trim) : ""}</div></button></li>`;
   el.innerHTML = `
     <div class="card"><h2>Saved vehicles</h2>${g.length ? `<ul class="list">${g.map(item).join("")}</ul>` : `<p class="small muted">Look up a vehicle and tap Save to keep it here.</p>`}</div>
@@ -1150,9 +1185,21 @@ ySel.addEventListener("change", async () => {
   if (!ySel.value) return;
   mkSel.innerHTML = `<option value="">Loading…</option>`;
   try {
-    const d = await getJSON(`${NHTSA}/products/vehicle/makes?modelYear=${ySel.value}&issueType=c`);
-    const makes = [...new Set((d.results || []).map((x) => x.make))].sort();
-    mkSel.innerHTML = `<option value="">Make</option>` + makes.map((m) => `<option>${esc(m)}</option>`).join("");
+    // Ask NHTSA's product list and the VIN decoder's make lists at once; NHTSA's list is
+    // tidier, but don't wait more than 8 s for it.
+    const types = ["car", "truck", "multipurpose passenger vehicle (mpv)"];
+    const vpicP = Promise.allSettled(types.map((t) => getJSON(`${VPIC}/GetMakesForVehicleType/${encodeURIComponent(t)}?format=json`)));
+    let makes = [];
+    try {
+      const d = await within(getJSON(`${NHTSA}/products/vehicle/makes?modelYear=${ySel.value}&issueType=c`), 5000);
+      makes = [...new Set((d.results || []).map((x) => x.make))].sort();
+    } catch {}
+    if (!makes.length) {
+      const lists = await vpicP;
+      makes = [...new Set(lists.flatMap((l) => (l.status === "fulfilled" ? l.value.Results || [] : []).map((x) => String(x.MakeName || "").toUpperCase().trim())).filter(Boolean))].sort();
+      if (!makes.length) throw new Error("no makes");
+    }
+    mkSel.innerHTML = `<option value="">Make</option>` + makes.map((m) => `<option value="${esc(m)}">${esc(makeName(m))}</option>`).join("");
     mkSel.disabled = false;
   } catch { mkSel.innerHTML = `<option value="">Couldn't load makes</option>`; }
 });
@@ -1163,7 +1210,7 @@ mkSel.addEventListener("change", async () => {
   try {
     const url = (t) => `${NHTSA}/products/vehicle/models?modelYear=${ySel.value}&make=${encodeURIComponent(mkSel.value)}&issueType=${t}`;
     const vpic = `${VPIC}/GetModelsForMakeYear/make/${encodeURIComponent(mkSel.value)}/modelyear/${ySel.value}?format=json`;
-    const lists = await Promise.allSettled([getJSON(url("c")), getJSON(url("r")), getJSON(vpic)]);
+    const lists = await Promise.allSettled([within(getJSON(url("c")), 5000), within(getJSON(url("r")), 5000), getJSON(vpic)]);
     const names = lists.flatMap((l) => (l.status === "fulfilled" ? l.value.results || l.value.Results || [] : []).map((x) => x.model || x.Model_Name));
     // Merge case-insensitively, preferring NHTSA's recall/complaint spelling
     const byKey = new Map();
@@ -1291,6 +1338,7 @@ function bindRelated() {
 
 // ---------- home: recent + saved vehicles ----------
 function renderHome() {
+  navVin = null; curVehicle = null;
   $("#vin-form").classList.remove("compact");
   document.body.classList.remove("has-car", "car-pinned", "vin-open");
   const g = store.get("garage", []), r = store.get("recent", []);
@@ -1319,32 +1367,37 @@ function renderHome() {
 // ---------- startup ----------
 (function init() {
   // Sticky section strip sits exactly under the header, whatever its height (notch, font size).
-  // iOS 26 Safari can leave position:fixed bars misplaced after the keyboard closes or the
-  // toolbar collapses (visualViewport no longer lines up with the layout viewport).
-  // Pin the bottom tab bar to the bottom of what is actually visible.
+  // Bottom tab bar vs. the iOS keyboard.
+  // - While a text field has focus the bar hides (it would sit on the keyboard).
+  // - After the field loses focus it stays hidden until the keyboard has finished closing,
+  //   so it never chases the keyboard animation.
+  // - iOS 26 Safari can then leave the visual viewport a few px off the layout viewport,
+  //   stranding a bottom:0 bar above the screen edge. Once things settle, nudge the bar by
+  //   that small offset (never by a keyboard-sized amount).
   const vv = window.visualViewport, bar = $(".tabbar"), phone = matchMedia("(max-width: 959px)");
-  if (vv && bar) {
-    let raf = 0;
-    const pinBar = () => {
-      raf = 0;
-      if (!phone.matches) { bar.style.transform = ""; bar.classList.remove("kb"); return; }
+  if (bar) {
+    let settle = 0, hideUntil = 0;
+    const typing = () => {
       const f = document.activeElement;
-      const typing = f && (f.tagName === "INPUT" || f.tagName === "TEXTAREA") && !/^(button|submit|checkbox|radio)$/.test(f.type);
-      const kb = typing && innerHeight - vv.height > 150;
-      bar.classList.toggle("kb", kb);
-      const off = kb ? 0 : Math.round(vv.offsetTop + vv.height - innerHeight);
-      bar.style.transform = off && Math.abs(off) < innerHeight / 2 ? `translateY(${off}px)` : "";
+      return !!f && (f.tagName === "TEXTAREA" || (f.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|range|color|file)$/.test(f.type)));
     };
-    const queue = () => { if (!raf) raf = requestAnimationFrame(pinBar); };
-    vv.addEventListener("resize", queue);
-    vv.addEventListener("scroll", queue);
-    addEventListener("scroll", queue, { passive: true });
-    document.addEventListener("focusin", queue);
-    document.addEventListener("focusout", () => setTimeout(queue, 300));
-    phone.addEventListener?.("change", queue);
-    queue();
+    const apply = () => {
+      if (!phone.matches) { bar.style.transform = ""; bar.classList.remove("kb"); return; }
+      if (typing() || Date.now() < hideUntil) { bar.classList.add("kb"); bar.style.transform = ""; return; }
+      const off = vv ? Math.round(vv.offsetTop + vv.height - innerHeight) : 0;
+      bar.style.transform = off && Math.abs(off) <= 60 ? `translateY(${off}px)` : "";
+      bar.classList.remove("kb");
+    };
+    const later = (ms = 200) => { clearTimeout(settle); settle = setTimeout(apply, ms); };
+    vv?.addEventListener("resize", () => later());
+    vv?.addEventListener("scroll", () => later());
+    document.addEventListener("focusin", () => { if (typing()) { clearTimeout(settle); apply(); } });
+    document.addEventListener("focusout", () => { hideUntil = Date.now() + 500; later(550); });
+    phone.addEventListener?.("change", () => later(0));
+    apply();
   }
-  const setTopH = () => document.documentElement.style.setProperty("--top-h", $(".top").getBoundingClientRect().height + "px");
+  // (0 when the header isn't pinned, e.g. landscape phones)
+  const setTopH = () => document.documentElement.style.setProperty("--top-h", (getComputedStyle($(".top")).position === "sticky" ? $(".top").getBoundingClientRect().height : 0) + "px");
   setTopH();
   addEventListener("resize", setTopH);
   if ("ResizeObserver" in window) new ResizeObserver(setTopH).observe($(".top"));
@@ -1356,5 +1409,11 @@ function renderHome() {
   else {
     renderHome();
   }
+  addEventListener("hashchange", () => {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h.startsWith("vin=")) { const vin = cleanVin(h.slice(4)); if (navVin !== vin) { showTab("vehicle"); vinInput.value = vin; lookupVin(vin); } }
+    else if (h.startsWith("ymm=")) { const [y, mk, md] = h.slice(4).split("|"); if (md && vKey(curVehicle || {}) !== `${y}|${mk}|${md}`) { showTab("vehicle"); lookupYmm(y, mk, md); } }
+    else if (!h) { showTab("vehicle"); renderHome(); }
+  });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

@@ -448,7 +448,8 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
   /* Trouble codes already has its own tab on phones */
   #codes-btn { display: none; }
   /* hide the tab bar while the on-screen keyboard is up */
-  .tabbar.kb { visibility: hidden; }
+  .tabbar { transition: opacity .18s ease, visibility .18s; }
+  .tabbar.kb { visibility: hidden; opacity: 0; pointer-events: none; }
 }
 
 .top { display: flex; align-items: center; gap: 10px; }
@@ -520,3 +521,12 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 .card.sec.collapsed { padding-bottom: 0; }
 .same-cfg { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; font-weight: 500; }
 .card.sec.collapsed > :not(h2) { display: none !important; }
+#vin-form.compact .ymm > summary { min-height: 40px; padding-top: 6px; padding-bottom: 0; }
+
+/* landscape phones: give the content room (header scrolls away, slimmer tab bar) */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 959px) {
+  :root { --tabbar-h: 44px; }
+  .top { position: static; padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 6px; }
+  .tabbar button { flex-direction: row; gap: 8px; font-size: 13px; padding: 0; }
+  .tabbar svg { width: 22px; height: 22px; }
+}
