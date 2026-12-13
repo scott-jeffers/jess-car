@@ -29,6 +29,12 @@ It runs well in Safari on iPhone: no zoom when you tap a field, layout that resp
 
 Live: https://scott-jeffers.github.io/jess-car/
 
+## Design
+
+The look is called "Shop tag": galvanized grey, white tickets and graphite text, with safety yellow only on the VIN plate and the main action, and red only for safety issues (recalls, open investigations). Type is Barlow Condensed for titles and counts, Barlow for text and JetBrains Mono for VINs and codes. The fonts are self-hosted in `fonts/` under the SIL Open Font License (`fonts/OFL-*.txt`).
+
+In a Safari tab the Vehicle / Codes / Garage tabs sit in the header. Added to the Home Screen, the app uses a bottom tab bar instead (`display-mode: standalone`). On desktop, the section list is on the left and the open section on the right.
+
 ## Run locally
 
 It's a static site with no build step:
