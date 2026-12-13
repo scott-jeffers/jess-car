@@ -272,8 +272,12 @@ function niceDate(s) {
 }
 
 // ---------- section navigation, collapsible cards, at-a-glance ----------
-const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["maint", "Maintenance"], ["parts", "Parts"], ["tsbs", "TSBs"], ["complaints", "Complaints"],
-  ["investigations", "Investigations"], ["fuel", "Fuel & drivetrain"], ["ratings", "Crash ratings"], ["notes", "Notes"]];
+const SECTIONS = [["overview", "Overview"], ["recalls", "Recalls"], ["investigations", "Investigations"], ["maint", "Maintenance"], ["complaints", "Complaints"],
+  ["tsbs", "Bulletins"], ["parts", "Parts"], ["fuel", "Fuel & drivetrain"], ["ratings", "Crash ratings"], ["notes", "Notes"]];
+// Desktop shows the section list on the left and one open section on the right.
+const wide = matchMedia("(min-width: 960px)");
+// One-line summary under each section name (what "At a glance" used to say).
+let secSum = {};
 // Every vehicle starts with all sections collapsed: a scannable list; tap a chip or heading to open one.
 const secClosed = () => " collapsed";
 let glanceData = {};
@@ -281,18 +285,16 @@ let curVehicle = null;
 
 function setCount(id, n, flag) {
   const chip = out.querySelector(`.secnav [data-sec="${id}"]`);
-  if (chip) { chip.querySelector(".n").textContent = n === "" || n == null ? "" : String(n); chip.classList.toggle("flag", !!flag); }
+  if (chip) { chip.querySelector(".n").textContent = n === "" || n == null ? "" : Number.isFinite(n) ? n.toLocaleString() : String(n); chip.classList.toggle("flag", !!flag); }
   const card = $("#" + id);
   if (card) { if (typeof n === "number") card.dataset.count = n; else delete card.dataset.count; card.classList.toggle("flag", !!flag); syncHeading(card); }
 }
-// Section icons are neutral; color only appears when a section needs attention.
-const SEC_ICON = { recalls: "alert", maint: "wrench", parts: "gear", tsbs: "doc", complaints: "chat", investigations: "search", fuel: "fuel", ratings: "shield", notes: "note" };
+// Color only appears when a section is a safety issue: red for recalls and open investigations.
 function secStatus(card) {
   const n = card.dataset.count === undefined ? null : +card.dataset.count;
   switch (card.id) {
     case "recalls": return n == null ? "" : n > 0 ? "bad" : "good";
     case "investigations": return card.classList.contains("flag") ? "bad" : "";
-    case "tsbs": case "complaints": return n > 0 ? "warn" : "";
     case "ratings": return card.dataset.rst || "";
     default: return "";
   }
@@ -303,26 +305,49 @@ function syncHeading(card) {
   h.setAttribute("role", "button");
   h.tabIndex = 0;
   h.setAttribute("aria-expanded", String(!card.classList.contains("collapsed")));
-  const ic = SEC_ICON[card.id];
-  if (ic && !h.querySelector(".sic")) h.insertAdjacentHTML("afterbegin", `<span class="sic" aria-hidden="true">${icon(ic)}</span>`);
+  // Wrap the heading text so a summary line can sit under it.
+  if (!h.querySelector(".ttl")) {
+    const t = document.createElement("span"); t.className = "ttl";
+    [...h.childNodes].filter((x) => x.nodeType === 3 || (x.nodeType === 1 && !x.classList.contains("cnt"))).forEach((x) => t.appendChild(x));
+    h.prepend(t);
+  }
+  let sm = h.querySelector(".sum");
+  if (!sm) { sm = document.createElement("span"); sm.className = "sum"; h.querySelector(".ttl").after(sm); }
+  const sumText = secSum[card.id] || "";
+  if (sm.textContent !== sumText) sm.textContent = sumText;
   const st = secStatus(card);
   if ((card.dataset.st || "") !== st) { if (st) card.dataset.st = st; else delete card.dataset.st; }
   let c = h.querySelector(".cnt");
   if (!c) { c = document.createElement("span"); c.className = "cnt"; h.appendChild(c); }
-  const want = card.dataset.count ?? "";
+  const want = card.dataset.count === undefined ? "" : (+card.dataset.count).toLocaleString();
   if (c.textContent !== want) c.textContent = want;
 }
 function toggleSection(card, open) {
   const want = open ?? card.classList.contains("collapsed");
+  // Desktop: exactly one section is open, shown beside the list.
+  if (wide.matches) {
+    if (!want) return;
+    out.querySelectorAll(".card.sec:not(.collapsed)").forEach((c) => { if (c !== card) { c.classList.add("collapsed"); syncHeading(c); } });
+    out.querySelectorAll(".secnav a").forEach((a) => a.classList.toggle("on", a.dataset.sec === card.id));
+  }
   card.classList.toggle("collapsed", !want);
   syncHeading(card);
 }
 function openSection(id) {
+  const smooth = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  if (id === "overview") { window.scrollTo({ top: 0, behavior: smooth }); return; }
   const el = $("#" + id);
   if (!el) return;
   if (el.classList.contains("collapsed")) toggleSection(el, true);
-  el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  if (wide.matches) { if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ behavior: smooth, block: "start" }); return; }
+  el.scrollIntoView({ behavior: smooth, block: "start" });
 }
+// Moving between phone and desktop widths: desktop needs exactly one open section.
+wide.addEventListener?.("change", () => {
+  if (!wide.matches || !$("#recalls")) return;
+  const open = out.querySelector(".card.sec:not(.collapsed)");
+  toggleSection(open || $("#recalls"), true);
+});
 let secObserver, chipLock = 0;
 function setupSections() {
   out.querySelectorAll(".card.sec").forEach(syncHeading);
@@ -344,7 +369,7 @@ function setupSections() {
   secObserver = new IntersectionObserver((entries) => {
     entries.forEach((x) => (x.isIntersecting ? visible.add(x.target) : visible.delete(x.target)));
     const vis = [...visible].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
-    if (!vis || Date.now() < chipLock) return;
+    if (!vis || Date.now() < chipLock || wide.matches) return;
     nav.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.sec === vis.id));
     const on = nav.querySelector("a.on");
     if (on) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.clientWidth / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -380,27 +405,33 @@ out.addEventListener("keydown", (e) => {
 });
 
 function updateGlance() {
-  const el = $("#glance ul");
+  const el = $("#glance");
   if (!el || !curVehicle) return;
-  const v = curVehicle, g = glanceData, rows = [];
+  const v = curVehicle, g = glanceData, sum = {};
   const rc = g.recalls;
   if (rc) {
     const urgent = rc.filter((r) => r.parkIt || r.parkOutSide);
-    if (urgent.length) rows.push(["bad", "alert", `${urgent[0].parkIt ? "Park-it" : "Park-outside"} recall: ${title(String(urgent[0].Component || "").split(":").pop())}${urgent.length > 1 ? ` (+${urgent.length - 1} more)` : ""}`, "recalls"]);
-    else if (rc.length) rows.push(["warn", "alert", `${rc.length} recall${rc.length > 1 ? "s" : ""} on file — ${v.vin ? `confirm whether ${rc.length > 1 ? "they're" : "it's"} done for this VIN` : "check them against the car's VIN"}`, "recalls"]);
-    else rows.push(["good", "check", "No recalls on file for this year/model", "recalls"]);
+    if (urgent.length) sum.recalls = `${urgent[0].parkIt ? "Park-it" : "Park-outside"} recall: ${title(String(urgent[0].Component || "").split(":").pop())}${urgent.length > 1 ? ` (+${urgent.length - 1} more)` : ""}`;
+    else if (rc.length) sum.recalls = v.vin ? `Confirm ${rc.length > 1 ? "they're" : "it's"} done for this VIN` : "Check them against the car's VIN";
+    else sum.recalls = "None on file for this year and model";
   }
-  if (g.maint) rows.push(["", "oil", `Oil: every ${g.maint.expert.toLocaleString()} mi${g.maint.differs ? ` (manufacturer: up to ${g.maint.oem.miles.toLocaleString()})` : ""}`, "maint"]);
-  const topUp = g.maint?.upgrades?.find((u) => u.p === "high" && u.src === "Known issue");
-  if (topUp) rows.push(["warn", "wrench", `Known issue: ${topUp.t}`, "maint"]);
-  if (g.mined?.length) rows.push(["", "list", `Most-reported problem: ${g.mined[0][0]} (${g.mined[0][2]} of ${g.complaints} complaints)`, "complaints"]);
+  if (g.maint) {
+    const topUp = g.maint.upgrades?.find((u) => u.p === "high" && u.src === "Known issue");
+    sum.maint = `Oil every ${g.maint.expert.toLocaleString()} mi${topUp ? `. Known issue: ${topUp.t}` : g.maint.differs ? ` (maker allows ${g.maint.oem.miles.toLocaleString()})` : ""}`;
+  }
+  if (g.mined?.length) sum.complaints = `Most reported: ${g.mined[0][0].toLowerCase()}, ${g.mined[0][2].toLocaleString()}`;
   const openInv = (g.inv || []).filter((i) => !i.dateClosed || i.dateClosed === "None");
-  if (openInv.length) rows.push(["warn", "search", `Open NHTSA investigation: ${openInv[0].subject}`, "investigations"]);
-  if (g.down && rows.length) rows.push(["", "alert", "NHTSA isn't responding right now — recalls may be missing. Tap to retry.", "retry"]);
-  el.innerHTML = rows.length
-    ? rows.map(([cls, ic, text, sec]) => `<li><a href="#" data-go="${sec}" class="${cls}"><span class="gi">${icon(ic)}</span><span>${esc(text)}</span><span class="go" aria-hidden="true">›</span></a></li>`).join("")
-    : g.down ? `<li class="small muted">NHTSA isn't responding right now. <button class="link small retry" type="button">Try again</button></li>` : `<li class="muted small">Loading…</li>`;
-  el.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); if (a.dataset.go === "retry") retrySafety(); else openSection(a.dataset.go); }));
+  if (openInv.length) sum.investigations = `Open: ${openInv[0].subject}`;
+  else if (g.inv?.length) sum.investigations = "All closed";
+  secSum = sum;
+  out.querySelectorAll(".card.sec").forEach(syncHeading);
+  out.querySelectorAll(".secnav a[data-sec]").forEach((a) => {
+    let s2 = a.querySelector(".sum");
+    if (!s2) { s2 = document.createElement("span"); s2.className = "sum"; a.querySelector(".lb").after(s2); }
+    s2.textContent = sum[a.dataset.sec] || "";
+  });
+  el.hidden = !g.down;
+  el.innerHTML = g.down ? `<p>NHTSA isn't responding right now, so recalls and other safety data may be missing.</p><button class="btn-sec retry" type="button">Try again</button>` : "";
 }
 
 function retrySafety() {
@@ -411,11 +442,19 @@ function retrySafety() {
   fetchSafety(v, v._model || v.model);
 }
 out.addEventListener("click", (e) => { if (e.target.closest(".retry")) { e.preventDefault(); retrySafety(); } });
+// The VIN split into its parts, like the plate on the dash.
+function vinPlate(v) {
+  const x = v.vin;
+  if (!x || x.length !== 17) return `<div class="vin-mono">${esc(x || "")}</div>`;
+  const parts = [[x.slice(0, 3), makeName(v.make) || "Maker"], [x.slice(3, 8), "Model"], [x[8], "Check"], [x[9], String(v.year || "Year")], [x[10], "Plant"], [x.slice(11), "Serial"]];
+  return `<div class="vin-plate" role="group" aria-label="VIN ${esc(x)}">${parts.map(([c, l], i) => `<span class="vp${i === 2 && !v.checkOk ? " bad" : ""}"><b>${esc(c)}</b><small>${esc(l)}</small></span>`).join("")}</div>`;
+}
 function renderVehicle(v) {
   v._seq = ++renderSeq;
   v._req = 0;
   curVehicle = v;
   glanceData = {};
+  secSum = {};
   const saved = isSaved(v);
   const r = v.raw;
   $("#vin-form").classList.add("compact");
@@ -423,47 +462,48 @@ function renderVehicle(v) {
   document.body.classList.remove("vin-open", "car-pinned");
   $("#top-car b").textContent = vName(v);
   $("#top-car span").textContent = v.trim || "";
-  out.innerHTML = `<div class="vtop">
+  out.innerHTML = `<div class="vlayout"><div class="vrail">
     <div class="card o-head" id="overview">
       <div class="vh-head">
         <div>
           <h2 class="vh-title">${esc(vName(v))}</h2>
           ${[v.trim, v.series].filter(Boolean).length ? `<div class="sub">${esc([...new Set([v.trim, v.series].filter(Boolean))].join(", "))}</div>` : ""}
-          ${v.vin ? `<div class="vin-mono" title="VIN">${esc(v.vin)}</div>` : ""}
+        </div>
+        <div class="vh-actions">
+          <button id="save-btn" class="icon-btn${saved ? " on" : ""}" type="button" aria-pressed="${saved}" aria-label="Save to garage" title="Save to garage">${icon("star")}<span>${saved ? "Saved" : "Save"}</span></button>
+          <button id="codes-btn" class="icon-btn" type="button" aria-label="Trouble codes" title="Trouble codes">${icon("code")}</button>
         </div>
       </div>
+      ${v.vin ? vinPlate(v) : ""}
       ${v.vin && !v.checkOk ? `<p class="hint"><span class="tag warn">Check digit</span>The 9th character doesn't validate. Normal for non-North-American VINs; otherwise re-check for a typo.</p>` : ""}
       ${r?.ErrorCode && !/^0/.test(r.ErrorCode) && v.checkOk ? `<p class="hint">${esc(r.ErrorText)}</p>` : ""}
       <div class="eng-sum" id="eng-sum">${r ? esc(engineSummary(v)) : ""}</div>
-      <div class="vh-actions">
-        <button id="save-btn" class="btn-sec${saved ? " on" : ""}" type="button" aria-pressed="${saved}">${icon("star")}${saved ? "Saved" : "Save to garage"}</button>
-        <button id="codes-btn" class="btn-sec" type="button">${icon("code")}Trouble codes</button>
-      </div>
       ${r ? `<details class="item"${store.get("specsOpen", false) ? " open" : ""} id="specs-d"><summary><b>Specs & engine details</b></summary><div class="body"><div id="eng-wrap">${engineBlock(v)}</div>${specRows(r, v)}</div></details>` : ""}
     </div>
-    <div class="card glance" id="glance"><h2>At a glance</h2><ul class="glance-list"><li class="muted small">Loading…</li></ul></div>
-    </div>
-    <div class="secwrap"><nav class="secnav" aria-label="Sections">${SECTIONS.filter(([id]) => id !== "fuel" || r).map(([id, label]) => `<a href="#" data-sec="${id}">${label}<span class="n"></span></a>`).join("")}</nav></div>
-    <div class="vcols"><div class="vcol vcol-l">
+    <div class="notice" id="glance" role="status" hidden></div>
+    <div class="secwrap"><nav class="secnav" aria-label="Sections">${SECTIONS.filter(([id]) => id !== "fuel" || r).map(([id, label]) => `<a href="#" data-sec="${id}"><span class="lb">${label}</span><span class="n"></span></a>`).join("")}</nav></div>
+    </div><div class="vmain">
     <div id="model-pick" class="o-pick"></div>
-    <div class="card sec o-maint${secClosed("maint")}" id="maint"></div>
-    <div class="card sec o-parts${secClosed("parts")}" id="parts"></div>
-    ${r ? `<div class="card sec o-fuel${secClosed("fuel")}" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div></div>` : ""}
-    <div class="card sec o-ratings${secClosed("ratings")}" id="ratings"><h2>Crash test ratings</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card sec o-notes${secClosed("notes")}" id="notes"></div>
-    </div><div class="vcol vcol-r">
-    <div class="card sec o-recalls${secClosed("recalls")}" id="recalls"><h2>Recalls</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card sec o-tsbs${secClosed("tsbs")}" id="tsbs"><h2>Service bulletins (TSBs)</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card sec o-complaints${secClosed("complaints")}" id="complaints"><h2>Owner complaints</h2><div class="loading" role="status">Loading…</div></div>
-    <div class="card sec o-inv${secClosed("investigations")}" id="investigations"><h2>Defect investigations</h2><div class="loading" role="status">Loading…</div></div>
-    </div></div>
-    <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>`;
+    <div class="seclist">
+    <div class="card sec collapsed" id="recalls"><h2>Recalls</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec collapsed" id="investigations"><h2>Defect investigations</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec collapsed" id="maint"></div>
+    <div class="card sec collapsed" id="complaints"><h2>Owner complaints</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec collapsed" id="tsbs"><h2>Service bulletins</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec collapsed" id="parts"></div>
+    ${r ? `<div class="card sec collapsed" id="fuel"><h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div></div>` : ""}
+    <div class="card sec collapsed" id="ratings"><h2>Crash test ratings</h2><div class="loading" role="status">Loading…</div></div>
+    <div class="card sec collapsed" id="notes"></div>
+    </div>
+    <p class="footer-note">Recalls, bulletins, complaints, investigations and ratings from NHTSA; fuel economy and engine certification data from the EPA. Listed by year/make/model — not proof a recall applies to this exact VIN. Confirm open recalls at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or with the manufacturer.</p>
+    </div></div>`;
   $("#save-btn").addEventListener("click", () => { toggleSave(v); syncSaveBtn(v); });
   setCodeVehicle(v);
   $("#specs-d")?.addEventListener("toggle", (e) => store.set("specsOpen", e.target.open));
   bindEngine(v);
   $("#codes-btn").addEventListener("click", () => { setCodeVehicle(v); showTab("codes"); dtcInput.focus(); });
   setupSections();
+  if (wide.matches) toggleSection($("#recalls"), true);
   renderNotes(v);
   renderMaint(v);
   updateGlance();
@@ -820,7 +860,7 @@ function renderInvestigations(nv) {
   el.innerHTML = `<h2>Defect investigations</h2><ul class="list">${inv.map((i) => {
     const open = !i.dateClosed || i.dateClosed === "None";
     return `<li><details class="item"><summary>
-      <span class="tag ${open ? "warn" : ""}">${open ? "Open" : "Closed"}</span><b>${esc(i.subject)}</b>
+      <span class="tag ${open ? "bad" : ""}">${open ? "Open" : "Closed"}</span><b>${esc(i.subject)}</b>
       <div class="small muted"><span class="mono">${esc(i.nhtsaActionNumber)}</span> · ${esc(TYPE[i.type] || i.type || "")} · opened ${esc(niceDate(i.dateOpened))}${!open ? `, closed ${esc(niceDate(i.dateClosed))}` : ""}</div>
     </summary><div class="body"><p style="white-space:pre-wrap">${esc(stripHtml(i.summary))}</p></div></details></li>`;
   }).join("")}</ul>`;
@@ -1137,7 +1177,7 @@ function syncSaveBtn(v) {
   const on = isSaved(v);
   b.classList.toggle("on", on);
   b.setAttribute("aria-pressed", String(on));
-  b.innerHTML = `${icon("star")}${on ? "Saved" : "Save to garage"}`;
+  b.innerHTML = `${icon("star")}<span>${on ? "Saved" : "Save"}</span>`;
 }
 function toggleSave(v) {
   let g = store.get("garage", []);
@@ -1374,7 +1414,8 @@ function renderHome() {
   // - iOS 26 Safari can then leave the visual viewport a few px off the layout viewport,
   //   stranding a bottom:0 bar above the screen edge. Once things settle, nudge the bar by
   //   that small offset (never by a keyboard-sized amount).
-  const vv = window.visualViewport, bar = $(".tabbar"), phone = matchMedia("(max-width: 959px)");
+  // In a Safari tab the tabs live in the header, so this only applies to the Home Screen app.
+  const vv = window.visualViewport, bar = $(".tabbar"), phone = matchMedia("(max-width: 959px) and (display-mode: standalone)");
   if (bar) {
     let settle = 0, hideUntil = 0;
     const typing = () => {
