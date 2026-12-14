@@ -1,6 +1,6 @@
 // Offline support: app shell is cached; trouble-code files are cached as they're used;
 // NHTSA API calls go network-first with a cached fallback.
-const VERSION = "jc-v20";
+const VERSION = "jc-v21";
 const API_CACHE = "jc-api";
 const SHELL = [
   "./",
@@ -21,6 +21,7 @@ const SHELL = [
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
+  "icons/icon-maskable-512.png",
   "data/dtc/index.json",
   "data/dtc/files.json",
   "data/oem/files.json",
