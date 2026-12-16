@@ -509,7 +509,7 @@ function renderVehicle(v) {
   updateGlance();
   loadSafetyData(v);
   if (r) {
-    fuelLookup(v).then((f) => !stale(v) && renderFuel(v, f)).catch(() => !stale(v) && renderFuel(v, null));
+    loadFuel(v);
     if (!v.epa) epaLookup(v).then((e) => { if (e && !stale(v)) { v.epa = e; renderEngine(v); updateGlance(); } }).catch(() => {});
   }
 }
@@ -756,6 +756,14 @@ async function epaLookup(v) {
 }
 
 // ---------- fueleconomy.gov ----------
+function loadFuel(v) {
+  const el = $("#fuel");
+  if (el?.querySelector(".retry-fuel")) {
+    for (const k of [...memo.keys()]) if (k.includes("fueleconomy.gov")) memo.delete(k);
+    el.innerHTML = `<h2>Fuel economy & drivetrain</h2><div class="loading" role="status">Loading…</div>`;
+  }
+  fuelLookup(v).then((f) => !stale(v) && renderFuel(v, f)).catch((e) => !stale(v) && renderFuel(v, null, e.status >= 400 && e.status < 500 ? null : e));
+}
 const FE = "https://www.fueleconomy.gov/ws/rest/vehicle";
 const asList = (x) => (Array.isArray(x) ? x : x ? [x] : []);
 async function fuelLookup(v) {
@@ -772,8 +780,13 @@ async function fuelLookup(v) {
   }
   cands = cands.slice(0, 5);
   if (!cands.length) return null;
-  const optLists = await Promise.all(cands.map((m) => getJSON(`${FE}/menu/options?year=${v.year}&make=${encodeURIComponent(title(v.make))}&model=${encodeURIComponent(m)}`).then((d) => asList(d?.menuItem)).catch(() => [])));
+  // Keep the first fetch failure: if every request fails, fueleconomy.gov is down,
+  // which is not the same as "no listing for this car".
+  let failed = null;
+  const soft = (p, d) => p.catch((e) => { failed = failed || e; return d; });
+  const optLists = await Promise.all(cands.map((m) => soft(getJSON(`${FE}/menu/options?year=${v.year}&make=${encodeURIComponent(title(v.make))}&model=${encodeURIComponent(m)}`).then((d) => asList(d?.menuItem)), [])));
   let opts = optLists.flat();
+  if (!opts.length && failed) throw failed;
   const disp = +r.DisplacementL || 0, cyl = +r.EngineCylinders || 0;
   if (disp) { const o = opts.filter((x) => { const m = x.text.match(/([\d.]+) L/); return !m || Math.abs(+m[1] - disp) < 0.15; }); if (o.length) opts = o; }
   if (cyl) { const o = opts.filter((x) => { const m = x.text.match(/(\d+) cyl/); return !m || +m[1] === cyl; }); if (o.length) opts = o; }
@@ -782,17 +795,22 @@ async function fuelLookup(v) {
   const spd = +r.TransmissionSpeeds || 0;
   if (spd) { const o = opts.filter((x) => new RegExp(`(\\D|^)${spd}(-spd|\\))`).test(x.text)); if (o.length) opts = o; }
   opts = opts.slice(0, 8);
-  const details = (await Promise.all(opts.map((o) => getJSON(`${FE}/${o.value}`).catch(() => null)))).filter(Boolean);
-  if (!details.length) return null;
+  const details = (await Promise.all(opts.map((o) => soft(getJSON(`${FE}/${o.value}`), null)))).filter(Boolean);
+  if (!details.length) { if (failed) throw failed; return null; }
   const tg = testGroupOf(r);
   const byTg = details.filter((d) => asList(d.emissionsList?.emissionsInfo).some((e) => String(e.efid).toUpperCase() === tg));
   const pick = (byTg.length ? byTg : details)[0];
   return { best: pick, others: details.length - 1, exact: byTg.length > 0 };
 }
 
-function renderFuel(v, f) {
+function renderFuel(v, f, err) {
   const el = $("#fuel");
   if (!el) return;
+  if (err) {
+    el.innerHTML = `<h2>Fuel economy & drivetrain</h2><p class="error">fueleconomy.gov isn't responding right now (it may be down for maintenance), so fuel economy couldn't load.</p><button class="btn-sec retry-fuel" type="button">Try again</button>`;
+    el.querySelector(".retry-fuel").addEventListener("click", (e) => { e.preventDefault(); loadFuel(v); });
+    return;
+  }
   if (!f) { el.innerHTML = `<h2>Fuel economy & drivetrain</h2><p class="small muted">No EPA fuel economy listing matched this vehicle.</p>`; return; }
   const d = f.best;
   const desc = String(d.eng_dscr || "").split(";").map((s) => s.trim()).filter(Boolean);
