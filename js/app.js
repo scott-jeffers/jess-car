@@ -2,6 +2,8 @@
 import { engineInfo } from "./engines.js";
 import { maintenancePlan, PRIORITY } from "./maintenance.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
+// Phones in a Safari tab scroll <body>, not the document (see app.css), so Safari keeps its toolbar up.
+const scroller = () => (getComputedStyle(document.body).overflowY === "auto" ? document.body : window);
 
 // Data: NHTSA vPIC (VIN decode), NHTSA recalls + complaints APIs, OBDex DTC dataset (CC0).
 
@@ -61,7 +63,7 @@ function showTab(name) {
   });
   document.body.dataset.tab = name;
   if (name === "garage") renderGarage();
-  window.scrollTo(0, 0);
+  scroller().scrollTo(0, 0);
 }
 document.querySelectorAll(".tabbar button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -88,7 +90,7 @@ const out = $("#vehicle-out");
 $("#new-lookup").addEventListener("click", () => {
   if (document.body.dataset.tab !== "vehicle") showTab("vehicle");
   document.body.classList.add("vin-open");
-  window.scrollTo(0, 0);
+  scroller().scrollTo(0, 0);
   const vin = $("#vin");
   vin.focus();
   vin.select();
@@ -335,7 +337,7 @@ function toggleSection(card, open) {
 }
 function openSection(id) {
   const smooth = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  if (id === "overview") { window.scrollTo({ top: 0, behavior: smooth }); return; }
+  if (id === "overview") { scroller().scrollTo({ top: 0, behavior: smooth }); return; }
   const el = $("#" + id);
   if (!el) return;
   if (el.classList.contains("collapsed")) toggleSection(el, true);
@@ -1390,7 +1392,7 @@ function codeCard(code, r, oem, group) {
 }
 function bindRelated() {
   dtcOut.querySelectorAll(".rel").forEach((b) => b.addEventListener("click", () => {
-    dtcInput.value = b.dataset.code; searchDtc(b.dataset.code); window.scrollTo(0, 0);
+    dtcInput.value = b.dataset.code; searchDtc(b.dataset.code); scroller().scrollTo(0, 0);
   }));
 }
 
@@ -1459,7 +1461,7 @@ function renderHome() {
       setLift(want > 0 && want <= MAX_LIFT ? want : 0);
     };
     const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
-    addEventListener("scroll", schedule, { passive: true });
+    document.addEventListener("scroll", schedule, { passive: true, capture: true });
     addEventListener("scrollend", schedule);
     addEventListener("resize", schedule);
     vv?.addEventListener("resize", schedule);
