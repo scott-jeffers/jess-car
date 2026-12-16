@@ -1407,34 +1407,49 @@ function renderHome() {
 // ---------- startup ----------
 (function init() {
   // Sticky section strip sits exactly under the header, whatever its height (notch, font size).
-  // Bottom tab bar vs. the iOS keyboard.
-  // - While a text field has focus the bar hides (it would sit on the keyboard).
-  // - After the field loses focus it stays hidden until the keyboard has finished closing,
-  //   so it never chases the keyboard animation.
-  // - iOS 26 Safari can then leave the visual viewport a few px off the layout viewport,
-  //   stranding a bottom:0 bar above the screen edge. Once things settle, nudge the bar by
-  //   that small offset (never by a keyboard-sized amount).
-  // In a Safari tab the tabs live in the header, so this only applies to the Home Screen app.
-  const vv = window.visualViewport, bar = $(".tabbar"), phone = matchMedia("(max-width: 959px) and (display-mode: standalone)");
+  // Bottom tab bar on phones (Safari tab and Home Screen app).
+  // - While a text field has focus the bar hides (it would sit on the keyboard). After the field
+  //   loses focus it stays hidden until the keyboard has finished closing, so it never chases it.
+  // - Safari tab: nothing more. The bar is a plain fixed bar riding on Safari's toolbar; moving it
+  //   from script fights the toolbar's collapse/expand animation and makes it jitter.
+  // - Home Screen app only: iOS sometimes lays fixed elements out against a too-short viewport
+  //   mid-scroll or after the keyboard closes, leaving the bar floating above the bottom edge.
+  //   Measure where the bar really ends and move it back down by the difference (never more than
+  //   MAX_LIFT, so a keyboard-sized change is left alone). Same fix as yugeweather #102.
+  const vv = window.visualViewport, bar = $(".tabbar");
+  const phone = matchMedia("(max-width: 959px)"), standalone = matchMedia("(display-mode: standalone)");
+  const MAX_LIFT = 120;
   if (bar) {
-    let settle = 0, hideUntil = 0;
+    let settle = 0, raf = 0, hideUntil = 0, lift = 0;
     const typing = () => {
       const f = document.activeElement;
-      return !!f && (f.tagName === "TEXTAREA" || (f.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|range|color|file)$/.test(f.type)));
+      return !!f && (f.tagName === "TEXTAREA" || f.tagName === "SELECT" || (f.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|range|color|file)$/.test(f.type)));
+    };
+    const setLift = (n) => {
+      if (n === lift) return;
+      lift = n;
+      bar.style.transform = n ? `translate3d(0, ${n}px, 0)` : "";
+      bar.dataset.lift = String(n);
     };
     const apply = () => {
-      if (!phone.matches) { bar.style.transform = ""; bar.classList.remove("kb"); return; }
-      if (typing() || Date.now() < hideUntil) { bar.classList.add("kb"); bar.style.transform = ""; return; }
-      const off = vv ? Math.round(vv.offsetTop + vv.height - innerHeight) : 0;
-      bar.style.transform = off && Math.abs(off) <= 60 ? `translateY(${off}px)` : "";
+      raf = 0;
+      if (!phone.matches) { setLift(0); bar.classList.remove("kb"); return; }
+      if (typing() || Date.now() < hideUntil) { bar.classList.add("kb"); setLift(0); return; }
       bar.classList.remove("kb");
+      if (!standalone.matches && navigator.standalone !== true) { setLift(0); return; }
+      const want = Math.round(innerHeight - (bar.getBoundingClientRect().bottom - lift));
+      setLift(want > 0 && want <= MAX_LIFT ? want : 0);
     };
-    const later = (ms = 200) => { clearTimeout(settle); settle = setTimeout(apply, ms); };
-    vv?.addEventListener("resize", () => later());
-    vv?.addEventListener("scroll", () => later());
-    document.addEventListener("focusin", () => { if (typing()) { clearTimeout(settle); apply(); } });
-    document.addEventListener("focusout", () => { hideUntil = Date.now() + 500; later(550); });
-    phone.addEventListener?.("change", () => later(0));
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
+    addEventListener("scroll", schedule, { passive: true });
+    addEventListener("scrollend", schedule);
+    addEventListener("resize", schedule);
+    vv?.addEventListener("resize", schedule);
+    vv?.addEventListener("scroll", schedule);
+    document.addEventListener("focusin", () => { if (typing()) { cancelAnimationFrame(raf); apply(); } });
+    document.addEventListener("focusout", () => { hideUntil = Date.now() + 500; clearTimeout(settle); settle = setTimeout(schedule, 550); });
+    phone.addEventListener?.("change", schedule);
+    standalone.addEventListener?.("change", schedule);
     apply();
   }
   // (0 when the header isn't pinned, e.g. landscape phones)

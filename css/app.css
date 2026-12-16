@@ -98,30 +98,26 @@ a { color: var(--link); text-underline-offset: 2px; }
   border: 0; border-radius: var(--radius); background: var(--card); color: var(--ink); font: 600 .95rem var(--sans); cursor: pointer; }
 .top-btn .ic { width: 20px; height: 20px; }
 
-/* App tabs. Default (phone in a Safari tab): a segmented control in the header. */
+/* App tabs. Desktop: a segmented control in the header. Phones: the bottom tab bar, below. */
 .tabbar { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 9%, var(--bg)); }
 .tabbar button { flex: 1; min-height: 44px; min-width: 0; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--ink);
   display: flex; align-items: center; justify-content: center; gap: 6px; font: 600 .95rem var(--sans); cursor: pointer; touch-action: manipulation; }
 .tabbar svg { display: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .tabbar button.active { background: var(--card); box-shadow: 0 1px 0 var(--line); }
 @media (prefers-color-scheme: dark) { .tabbar button.active { background: color-mix(in srgb, var(--ink) 24%, var(--bg)); box-shadow: none; } }
+/* Phone, in a Safari tab or the Home Screen app: the classic bottom tab bar.
+   In Safari it is a plain fixed bar that rides on top of Safari's own toolbar; script never nudges it
+   there (that fights the toolbar's animation). The header keeps one height: once you scroll past the
+   car's name, the name takes the place of the "Jess Car" title. */
 @media (max-width: 959px) {
-  .top h1 .ttl { display: none; }
+  :root { --tabbar-h: 56px; }
+  .top h1 { flex: 1; min-width: 0; }
   body.has-car:not(.vin-open) .top-btn { display: inline-flex; }
   .top-btn span { display: none; }
-  /* scrolled past the car's name: show it in the header in place of the tabs */
-  body.has-car.car-pinned[data-tab="vehicle"] .top-car { display: block; }
-  body.has-car.car-pinned[data-tab="vehicle"] .tabbar { display: none; }
-}
-
-/* Home Screen app on a phone: the classic bottom tab bar. */
-@media (max-width: 959px) and (display-mode: standalone) {
-  :root { --tabbar-h: 56px; }
-  .top h1 .ttl { display: inline; }
-  .top h1 { flex: 1; min-width: 0; }
   body.has-car.car-pinned[data-tab="vehicle"] .top h1 { flex: none; }
   body.has-car.car-pinned[data-tab="vehicle"] .top h1 .ttl { display: none; }
-  .tabbar, body.has-car.car-pinned[data-tab="vehicle"] .tabbar {
+  body.has-car.car-pinned[data-tab="vehicle"] .top-car { display: block; }
+  .tabbar {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
     gap: 0; border-radius: 0; background: var(--card); box-shadow: 0 -1px 0 var(--line);
     padding: 2px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -470,8 +466,6 @@ ul.ups .body p { margin: 4px 0; }
 /* landscape phones: give the content room (header scrolls away) */
 @media (max-height: 500px) and (orientation: landscape) and (max-width: 959px) {
   .top { position: static; min-height: 0; padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 6px; }
-}
-@media (max-height: 500px) and (orientation: landscape) and (max-width: 959px) and (display-mode: standalone) {
   :root { --tabbar-h: 44px; }
   .tabbar button { flex-direction: row; gap: 8px; font-size: .8rem; }
   .tabbar svg { width: 22px; height: 22px; }
