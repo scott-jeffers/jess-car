@@ -1,0 +1,387 @@
+// Read trouble codes from the car through a Bluetooth LE OBD2 reader (ELM327 commands), using Web Bluetooth.
+// Works in Chrome / Edge on Android, Windows, Mac, ChromeOS and Linux, and in the Bluefy browser on iPhone.
+// Safari has no Web Bluetooth. Classic-Bluetooth (SPP) readers can't be reached from a web page at all.
+//
+// Only the generic OBD2 services are used, so this reaches the engine computer (P codes, sometimes U codes):
+//   01 current data (light, readiness, distances)  02 freeze frame  03 stored codes  04 clear
+//   07 pending codes  0A permanent codes  09 vehicle info (VIN)
+
+// Serial-over-BLE services used by ELM327-type readers. 0xFFF0 (FFF1 notify, FFF2 write) is the most common
+// (Veepeak OBDCheck BLE, OBDLink CX); 0xFFE0 (FFE1 both ways) on many clones; 0x18F0 on Vgate/vLinker;
+// the long ones are Vgate iCar Pro BLE and Nordic UART.
+export const SERVICES = [
+  0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xbeef,
+  "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+  "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+];
+const NAME_PREFIXES = ["OBD", "Obd", "obd", "OBDII", "OBDLink", "OBDCheck", "Vgate", "VGATE", "vLinker", "V-LINK", "IOS-Vlink",
+  "Android-Vlink", "VEEPEAK", "Veepeak", "KONNWEI", "Konnwei", "ELM", "Elm", "iCar", "Viecar", "VIECAR", "BLE", "Carista", "THINKCAR"];
+
+export const supported = () => typeof navigator !== "undefined" && !!navigator.bluetooth?.requestDevice;
+export const isIOS = () => typeof navigator !== "undefined" &&
+  (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
+export class ObdError extends Error {
+  constructor(kind, msg) { super(msg || kind); this.kind = kind; }
+}
+
+// ---------- Bluetooth link ----------
+export async function pickReader(showAll = false) {
+  const opts = showAll
+    ? { acceptAllDevices: true, optionalServices: SERVICES }
+    : { filters: [...SERVICES.map((s) => ({ services: [s] })), ...NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))], optionalServices: SERVICES };
+  try { return await navigator.bluetooth.requestDevice(opts); }
+  catch (e) {
+    if (e.name === "NotFoundError") throw new ObdError("cancelled");
+    if (e.name === "SecurityError") throw new ObdError("blocked", "This page isn't allowed to use Bluetooth here.");
+    throw e;
+  }
+}
+
+export class BleLink {
+  constructor(device) { this.device = device; this.onData = null; this.onClose = null; }
+  get name() { return this.device.name || "OBD2 reader"; }
+  async open() {
+    const d = this.device;
+    d.addEventListener("gattserverdisconnected", () => this.onClose?.());
+    let server;
+    try { server = await d.gatt.connect(); }
+    catch (e) { throw new ObdError("connect", e.message); }
+    let services = [];
+    try { services = await server.getPrimaryServices(); } catch {}
+    if (!services.length) {
+      for (const s of SERVICES) { try { services.push(await server.getPrimaryService(s)); } catch {} }
+    }
+    // Prefer known serial services, then any service that has both a notify and a write characteristic.
+    const rank = (s) => { const i = SERVICES.findIndex((k) => uuid(k) === s.uuid); return i < 0 ? 99 : i; };
+    services.sort((a, b) => rank(a) - rank(b));
+    for (const svc of services) {
+      let chars = [];
+      try { chars = await svc.getCharacteristics(); } catch { continue; }
+      const rx = chars.find((c) => c.properties.notify || c.properties.indicate);
+      const tx = chars.find((c) => c.properties.writeWithoutResponse || c.properties.write);
+      if (rx && tx) { this.rx = rx; this.tx = tx; break; }
+    }
+    if (!this.rx) { try { d.gatt.disconnect(); } catch {} throw new ObdError("noserial"); }
+    const dec = new TextDecoder();
+    this.rx.addEventListener("characteristicvaluechanged", (e) => this.onData?.(dec.decode(e.target.value)));
+    try { await this.rx.startNotifications(); }
+    catch (e) { throw new ObdError("connect", e.message); }
+  }
+  async write(text) {
+    const bytes = new TextEncoder().encode(text);
+    const noResp = this.tx.properties.writeWithoutResponse && !this.tx.properties.write;
+    for (let i = 0; i < bytes.length; i += 20) {
+      const chunk = bytes.slice(i, i + 20);
+      if (noResp && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(chunk);
+      else if (this.tx.writeValueWithResponse) await this.tx.writeValueWithResponse(chunk);
+      else await this.tx.writeValue(chunk);
+    }
+  }
+  close() { try { this.device.gatt.disconnect(); } catch {} }
+}
+const uuid = (k) => (typeof k === "number" ? `0000${k.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : k);
+
+// ---------- ELM327 command channel ----------
+const ERRORS = /^(NO DATA|UNABLE TO CONNECT|CAN ERROR|BUS ERROR|BUS BUSY|DATA ERROR|FB ERROR|STOPPED|BUFFER FULL|ERROR|\?|ACT ALERT|LV RESET|LP ALERT)/;
+
+export class Elm {
+  constructor(link) {
+    this.link = link;
+    this.buf = "";
+    this.wait = null;
+    this.q = Promise.resolve();
+    link.onData = (t) => {
+      this.buf += t;
+      if (this.wait && this.buf.includes(">")) {
+        const text = this.buf.slice(0, this.buf.indexOf(">"));
+        this.buf = this.buf.slice(this.buf.indexOf(">") + 1);
+        const w = this.wait; this.wait = null; w.ok(text);
+      }
+    };
+    link.onClose = () => { this.closed = true; if (this.wait) { const w = this.wait; this.wait = null; w.no(new ObdError("lost")); } this.onClose?.(); };
+  }
+  // Send one command and resolve with its response lines (echo and status chatter removed).
+  cmd(c, timeout = 4000) {
+    const run = () => new Promise((ok, no) => {
+      if (this.closed) return no(new ObdError("lost"));
+      this.buf = "";
+      const t = setTimeout(() => { this.wait = null; no(new ObdError("timeout", `No answer to ${c}`)); }, timeout);
+      this.wait = { ok: (x) => { clearTimeout(t); ok(lines(x, c)); }, no: (e) => { clearTimeout(t); no(e); } };
+      this.link.write(c + "\r").catch((e) => { clearTimeout(t); this.wait = null; no(new ObdError("lost", e.message)); });
+    });
+    const p = this.q.then(run, run);
+    this.q = p.catch(() => {});
+    return p;
+  }
+}
+export function lines(text, sent = "") {
+  return String(text).replace(/\0/g, "").split(/[\r\n]+/).map((l) => l.trim())
+    .filter((l) => l && l.replace(/\s/g, "") !== sent.replace(/\s/g, "") && !/^SEARCHING/.test(l) && !/^BUS INIT/.test(l));
+}
+
+// ---------- response parsing (pure, unit-tested in tools/test_obd.mjs) ----------
+const hexBytes = (s) => { const out = []; for (let i = 0; i + 1 < s.length; i += 2) out.push(parseInt(s.slice(i, i + 2), 16)); return out; };
+
+// Turn ELM327 response lines into one byte array per ECU message, joining ISO 15765 multi-frame answers.
+export function messages(ls, can) {
+  const out = [];
+  let cur = null;
+  for (const raw of ls) {
+    const l = raw.replace(/\s+/g, "").toUpperCase();
+    if (ERRORS.test(raw) || !/^[0-9A-F:]+$/.test(l)) { cur = null; continue; }
+    if (can && /^[0-9A-F]{3}$/.test(l)) { cur = { len: parseInt(l, 16), bytes: [] }; out.push(cur); continue; }
+    const m = l.match(/^([0-9A-F]):([0-9A-F]*)$/);
+    if (m) { if (!cur) { cur = { len: 0, bytes: [] }; out.push(cur); } cur.bytes.push(...hexBytes(m[2])); continue; }
+    cur = null;
+    out.push({ len: 0, bytes: hexBytes(l) });
+  }
+  return out.map((o) => (o.len ? o.bytes.slice(0, o.len) : o.bytes));
+}
+
+export function dtcName(a, b) {
+  return "PCBU"[a >> 6] + ((a >> 4) & 3) + (a & 15).toString(16).toUpperCase() + b.toString(16).padStart(2, "0").toUpperCase();
+}
+
+// Mode 03 / 07 / 0A answers. On CAN the byte after the service ID is a count; older protocols pad with 00 00.
+export function parseDtcs(msgs, sid, can) {
+  const codes = [];
+  for (const b of msgs) {
+    if (b[0] !== sid) continue;
+    let i = 1, n = Infinity;
+    if (can) { n = b[1] ?? 0; i = 2; }
+    for (; i + 1 < b.length && n > 0; i += 2) {
+      if (can) n--;
+      if (!b[i] && !b[i + 1]) continue;
+      const c = dtcName(b[i], b[i + 1]);
+      if (!codes.includes(c)) codes.push(c);
+    }
+  }
+  return codes;
+}
+
+// Data bytes of a mode 01 (or mode 02, with frame byte) answer for one PID; picks the ECU with the longest answer.
+export function pidData(msgs, pid, mode = 1) {
+  const sid = 0x40 + mode, skip = mode === 2 ? 3 : 2;
+  const hits = msgs.filter((b) => b[0] === sid && b[1] === pid && b.length > skip).map((b) => b.slice(skip));
+  return hits.sort((x, y) => y.length - x.length)[0] || null;
+}
+
+const SPARK = ["Catalyst", "Heated catalyst", "EVAP", "Secondary air", "A/C refrigerant", "O2 sensor", "O2 heater", "EGR"];
+const DIESEL = ["NMHC catalyst", "NOx / SCR", null, "Boost pressure", null, "Exhaust gas sensor", "Particulate filter", "EGR / VVT"];
+// Mode 01 PID 01: light, code count and readiness monitors. done: true / false, or null when the car doesn't have it.
+export function parseStatus(d) {
+  if (!d || d.length < 4) return null;
+  const [A, B, C, D] = d;
+  const mon = [];
+  [["Misfire", 0], ["Fuel system", 1], ["Components", 2]].forEach(([n, bit]) =>
+    mon.push({ name: n, done: B & (1 << bit) ? !(B & (1 << (bit + 4))) : null }));
+  const names = B & 8 ? DIESEL : SPARK;
+  names.forEach((n, bit) => { if (n && !(n === "A/C refrigerant" && !(C & (1 << bit)))) mon.push({ name: n, done: C & (1 << bit) ? !(D & (1 << bit)) : null }); });
+  return { mil: !!(A & 0x80), count: A & 0x7f, diesel: !!(B & 8), monitors: mon };
+}
+
+// Mode 09 PID 02. Each ECU that knows the VIN answers; take the first clean 17 characters.
+export function parseVin(msgs) {
+  const clean = (bytes) => String.fromCharCode(...bytes).replace(/[^A-HJ-NPR-Z0-9]/g, "");
+  const parts = msgs.filter((b) => b[0] === 0x49 && b[1] === 0x02);
+  for (const b of parts) { const v = clean(b.slice(3)); if (v.length === 17) return v; }
+  const all = clean(parts.flatMap((b) => b.slice(3)));
+  return all.length >= 17 ? all.slice(-17) : null;
+}
+
+const FUEL_SYS = { 1: "Open loop (warming up)", 2: "Closed loop", 4: "Open loop (load / decel)", 8: "Open loop (fault)", 16: "Closed loop (sensor fault)" };
+const signed = (a) => Math.round(((a - 128) * 100 / 128) * 10) / 10;
+const toF = (c) => Math.round(c * 9 / 5 + 32);
+// Freeze frame PIDs: [pid, label, bytes -> {v, unit, flag}]
+export const FREEZE = [
+  [0x0c, "Engine speed", (d) => ({ v: Math.round((d[0] * 256 + d[1]) / 4).toLocaleString("en-US"), unit: "rpm" })],
+  [0x0d, "Vehicle speed", (d) => ({ v: Math.round(d[0] * 0.621371), unit: "mph" })],
+  [0x04, "Engine load", (d) => ({ v: Math.round(d[0] * 100 / 255), unit: "%" })],
+  [0x05, "Coolant temp", (d) => ({ v: toF(d[0] - 40), unit: "°F" })],
+  [0x03, "Fuel system", (d) => ({ v: FUEL_SYS[d[0]] || "—", unit: "" })],
+  [0x06, "Short-term fuel trim B1", (d) => trim(d[0])],
+  [0x07, "Long-term fuel trim B1", (d) => trim(d[0])],
+  [0x08, "Short-term fuel trim B2", (d) => trim(d[0])],
+  [0x09, "Long-term fuel trim B2", (d) => trim(d[0])],
+  [0x0b, "Intake manifold pressure", (d) => ({ v: Math.round(d[0] * 0.145038 * 10) / 10, unit: "psi" })],
+  [0x10, "Mass air flow", (d) => ({ v: Math.round((d[0] * 256 + d[1]) / 10) / 10, unit: "g/s" })],
+  [0x0f, "Intake air temp", (d) => ({ v: toF(d[0] - 40), unit: "°F" })],
+  [0x11, "Throttle position", (d) => ({ v: Math.round(d[0] * 100 / 255), unit: "%" })],
+];
+function trim(a) { const v = signed(a); return { v: (v > 0 ? "+" : "") + v.toFixed(1), unit: "%", flag: Math.abs(v) >= 10, n: v }; }
+
+// ---------- the scan ----------
+export async function connect(link, onStep = () => {}) {
+  await link.open();
+  const elm = new Elm(link);
+  onStep("paired", link.name);
+  const z = await elm.cmd("ATZ", 6000).catch(() => elm.cmd("ATZ", 6000));
+  for (const c of ["ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATSP0"]) await elm.cmd(c).catch(() => {});
+  const ver = (z.find((l) => /ELM|STN|v\d/i.test(l)) || (await elm.cmd("ATI").catch(() => []))[0] || "ELM327").trim();
+  const volts = ((await elm.cmd("ATRV").catch(() => []))[0] || "").replace(/[^\d.]/g, "");
+  onStep("ready", `${ver}${volts ? ` · ${volts} V at the port` : ""}`);
+  const first = await elm.cmd("0100", 20000);
+  if (!messages(first, true).some((b) => b[0] === 0x41 && b[1] === 0x00)) throw new ObdError("nocar");
+  const dpn = ((await elm.cmd("ATDPN").catch(() => []))[0] || "").replace(/^A/, "");
+  const dp = ((await elm.cmd("ATDP").catch(() => []))[0] || "").replace(/^AUTO,\s*/, "");
+  elm.can = /^[6-9ABC]$/.test(dpn);
+  elm.can11 = /^[68]$/.test(dpn);
+  elm.info = { reader: link.name, version: ver, volts: volts ? +volts : null, protocol: dp };
+  onStep("car", dp || "Connected");
+  return elm;
+}
+
+async function q(elm, c, t) { try { return messages(await elm.cmd(c, t), elm.can); } catch (e) { if (e.kind === "lost") throw e; return []; } }
+
+export async function readAll(elm, onStep = () => {}) {
+  onStep("reading");
+  const st = parseStatus(pidData(await q(elm, "0101"), 0x01));
+  const stored = parseDtcs(await q(elm, "03", 6000), 0x43, elm.can);
+  const pending = parseDtcs(await q(elm, "07", 6000), 0x47, elm.can);
+  const perm = await q(elm, "0A", 6000);
+  const permanent = parseDtcs(perm, 0x4a, elm.can);
+  const dist = {};
+  for (const pid of [0x21, 0x30, 0x31]) dist[pid] = pidData(await q(elm, "01" + pid.toString(16).toUpperCase()), pid);
+  const mi = (d) => (d && d.length >= 2 ? Math.round((d[0] * 256 + d[1]) * 0.621371) : null);
+  // Freeze frame: PID 02 says which code stored it.
+  let freeze = null;
+  const ffd = pidData(await q(elm, "020200"), 0x02, 2);
+  if (ffd && ffd.length >= 2 && (ffd[0] || ffd[1])) {
+    freeze = { code: dtcName(ffd[0], ffd[1]), rows: [] };
+    for (const [pid, label, fmt] of FREEZE) {
+      const d = pidData(await q(elm, "02" + pid.toString(16).padStart(2, "0").toUpperCase() + "00"), pid, 2);
+      if (d && d.length) { try { freeze.rows.push({ pid, label, ...fmt(d) }); } catch {} }
+    }
+  }
+  const vin = parseVin(await q(elm, "0902", 6000));
+  return {
+    t: Date.now(), ...elm.info, vin,
+    mil: st ? st.mil : stored.length > 0, count: st ? st.count : stored.length, diesel: st?.diesel || false,
+    monitors: st?.monitors || [], stored, pending, permanent, permanentSupported: perm.some((b) => b[0] === 0x4a),
+    milMiles: mi(dist[0x21]), clearedMiles: mi(dist[0x31]), warmups: dist[0x30] ? dist[0x30][0] : null, freeze,
+  };
+}
+
+export async function engineRpm(elm) {
+  const d = pidData(await q(elm, "010C"), 0x0c);
+  return d && d.length >= 2 ? (d[0] * 256 + d[1]) / 4 : null;
+}
+
+export async function clearCodes(elm) {
+  const r = await q(elm, "04", 8000);
+  return r.some((b) => b[0] === 0x44);
+}
+
+// ---------- other modules (ABS, airbag, body, transmission): read-only ----------
+// Physical request / response CAN IDs (11-bit) by make group. Addresses vary by maker and year, so this is a
+// best-effort list from public diagnostic references; a module that isn't there simply doesn't answer.
+// Only UDS 0x19 (ReadDTCInformation) and KWP 0x18 (ReadDTCByStatus) are sent. Nothing is written or cleared.
+const TRANS = [0x7e1, 0x7e9, "Transmission"], HYB = [0x7e2, 0x7ea, "Hybrid / 2nd powertrain"];
+export const MODULES = {
+  TOYOTA: [TRANS, HYB, [0x7b0, 0x7b8, "ABS / stability"], [0x780, 0x788, "Airbag"], [0x7a1, 0x7a9, "Power steering"], [0x7c0, 0x7c8, "Instrument cluster"], [0x7c4, 0x7cc, "Climate control"]],
+  FORD: [TRANS, [0x760, 0x768, "ABS / stability"], [0x737, 0x73f, "Airbag"], [0x726, 0x72e, "Body control"], [0x720, 0x728, "Instrument cluster"], [0x730, 0x738, "Power steering"], [0x716, 0x71e, "Gateway"], [0x733, 0x73b, "Climate control"], [0x736, 0x73e, "Parking aid"], [0x7d0, 0x7d8, "SYNC / radio"]],
+  MAZDA: [TRANS, [0x760, 0x768, "ABS / stability"], [0x737, 0x73f, "Airbag"], [0x726, 0x72e, "Body control"], [0x720, 0x728, "Instrument cluster"], [0x730, 0x738, "Power steering"]],
+  KIA: [TRANS, [0x7d1, 0x7d9, "ABS / stability"], [0x7d2, 0x7da, "Airbag"], [0x7a0, 0x7a8, "Body control"], [0x7c6, 0x7ce, "Instrument cluster"], [0x7d4, 0x7dc, "Power steering"], [0x7b3, 0x7bb, "Climate control"]],
+  NISSAN: [TRANS, [0x740, 0x760, "ABS / stability"], [0x752, 0x772, "Airbag"], [0x745, 0x765, "Body control"], [0x743, 0x763, "Instrument cluster"], [0x742, 0x762, "Power steering"]],
+  VW: [TRANS, [0x713, 0x77d, "ABS / stability"], [0x715, 0x77f, "Airbag"], [0x714, 0x77e, "Instrument cluster"], [0x70e, 0x778, "Central electrics"], [0x710, 0x77a, "Gateway"], [0x712, 0x77c, "Power steering"], [0x746, 0x7b0, "Climate control"]],
+  CHRYSLER: [TRANS, [0x747, 0x4c7, "ABS / stability"], [0x744, 0x4c4, "Airbag"], [0x740, 0x4c0, "Body control"], [0x742, 0x4c2, "Instrument cluster"]],
+  GM: [[0x7e2, 0x7ea, "Transmission"], [0x241, 0x641, "Body control"], [0x243, 0x643, "ABS / brakes"], [0x247, 0x647, "Airbag"], [0x24c, 0x64c, "Instrument cluster"], [0x242, 0x642, "Power steering"], [0x251, 0x651, "Climate control"], [0x244, 0x644, "Radio"]],
+  SUBARU: [TRANS, [0x7b0, 0x7b8, "ABS / stability"], [0x780, 0x788, "Airbag"]],
+  _: [TRANS, HYB, [0x760, 0x768, "ABS / brakes"], [0x7b0, 0x7b8, "ABS / brakes"], [0x7d1, 0x7d9, "ABS / brakes"],
+    [0x737, 0x73f, "Airbag"], [0x780, 0x788, "Airbag"], [0x7d2, 0x7da, "Airbag"],
+    [0x726, 0x72e, "Body control"], [0x720, 0x728, "Instrument cluster"], [0x730, 0x738, "Power steering"]],
+};
+MODULES.AUDI = MODULES.VW;
+export const moduleList = (group) => MODULES[group] || MODULES._;
+
+// UDS 59 02 <availability mask> then 4-byte records: DTC high, DTC low, failure type, status.
+export function parseUds(msgs) {
+  const b = [...msgs].reverse().find((x) => x[0] === 0x59 && x[1] === 0x02);
+  if (!b) return null;
+  const out = [];
+  for (let i = 3; i + 3 < b.length; i += 4) {
+    const st = b[i + 3];
+    if (!(b[i] || b[i + 1]) || !(st & 0x0d)) continue; // keep failed now, pending or confirmed
+    const code = dtcName(b[i], b[i + 1]);
+    if (!out.some((x) => x.code === code && x.ftb === b[i + 2]))
+      out.push({ code, ftb: b[i + 2], active: !!(st & 1), pending: !!(st & 4), confirmed: !!(st & 8) });
+  }
+  return out;
+}
+// KWP2000 58 <count> then 3-byte records: DTC high, DTC low, status.
+export function parseKwp(msgs) {
+  const b = [...msgs].reverse().find((x) => x[0] === 0x58);
+  if (!b) return null;
+  const out = [];
+  for (let i = 2; i + 2 < b.length; i += 3) {
+    if (!(b[i] || b[i + 1])) continue;
+    const code = dtcName(b[i], b[i + 1]);
+    if (!out.some((x) => x.code === code)) out.push({ code, ftb: null, active: !!(b[i + 2] & 0x40), pending: false, confirmed: true });
+  }
+  return out;
+}
+const h3 = (n) => n.toString(16).toUpperCase().padStart(3, "0");
+
+export async function scanModules(elm, group, onProgress = () => {}) {
+  if (!elm.can11) return { supported: false, modules: [] };
+  const list = moduleList(group);
+  const modules = [];
+  try {
+    await elm.cmd("ATST32").catch(() => {});
+    for (let i = 0; i < list.length; i++) {
+      const [req, resp, name] = list[i];
+      onProgress(i, list.length, name);
+      for (const c of [`ATSH${h3(req)}`, `ATCRA${h3(resp)}`, `ATFCSH${h3(req)}`, "ATFCSD300000", "ATFCSM1"]) await elm.cmd(c).catch(() => {});
+      let m = await q(elm, "1902FF", 3000);
+      let codes = parseUds(m);
+      let answered = codes !== null || m.some((b) => b[0] === 0x7f);
+      if (codes === null && m.some((b) => b[0] === 0x7f && b[1] === 0x19)) { // no UDS here: try KWP2000
+        m = await q(elm, "1800FF00", 3000);
+        codes = parseKwp(m);
+      }
+      modules.push({ name, addr: h3(req), answered, noReport: answered && codes === null, codes: codes || [] });
+    }
+  } finally {
+    for (const c of ["ATCRA", "ATFCSM0", "ATSH7DF"]) await elm.cmd(c).catch(() => {});
+  }
+  return { supported: true, group: MODULES[group] ? group : "", modules };
+}
+
+// ---------- simulated reader (?obd=demo) for trying the flow without hardware ----------
+export class DemoLink {
+  constructor() { this.cleared = false; this.name = "Demo reader"; }
+  async open() { await new Promise((r) => setTimeout(r, 500)); }
+  async write(text) {
+    const c = text.trim().toUpperCase();
+    const ans = this.answer(c);
+    setTimeout(() => this.onData?.(ans + "\r\r>"), c === "0100" ? 900 : 60);
+  }
+  answer(c) {
+    const x = this.cleared;
+    if (c.startsWith("ATSH")) { this.hdr = c.slice(4); return "OK"; }
+    if (c === "1902FF") {
+      const M = { "7E1": "59 02 FF", "760": "00B\r0: 59 02 FF 40 40 31\r1: 09 C1 00 00 08", "737": "59 02 FF 80 12 00 08", "7B0": "7F 19 11",
+        "726": "59 02 FF", "720": "59 02 FF" };
+      return M[this.hdr] || "NO DATA";
+    }
+    if (c === "1800FF00") return this.hdr === "7B0" ? "NO DATA" : "NO DATA";
+    const R = {
+      ATZ: "\r\rELM327 v2.2", ATI: "ELM327 v2.2", ATRV: "12.6V", ATDPN: "A6", ATDP: "AUTO, ISO 15765-4 (CAN 11/500)",
+      "0100": "SEARCHING...\r41 00 BE 3F A8 13",
+      "0101": x ? "41 01 00 07 65 65" : "41 01 82 07 65 04",
+      "03": x ? "43 00" : "43 02 01 71 04 20", "07": x ? "47 00" : "47 01 03 01", "0A": "4A 01 04 20",
+      "0121": x ? "41 21 00 00" : "41 21 01 F6", "0130": x ? "41 30 00" : "41 30 29", "0131": x ? "41 31 00 00" : "41 31 08 12",
+      "010C": "41 0C 00 00",
+      "020200": x ? "42 02 00 00 00" : "42 02 00 01 71", "020C00": "42 0C 00 21 98", "020D00": "42 0D 00 44", "020400": "42 04 00 61",
+      "020500": "42 05 00 83", "020300": "42 03 00 02 00", "020600": "42 06 00 90", "020700": "42 07 00 97", "021000": "42 10 00 01 9A",
+      "020F00": "42 0F 00 42", "021100": "42 11 00 26",
+      "0902": "014\r0: 49 02 01 31 39 58\r1: 46 42 32 46 35 38 43\r2: 45 33 30 34 39 31 38",
+      "04": "44",
+    };
+    if (c === "04") this.cleared = true;
+    if (c in R) return R[c];
+    return c.startsWith("AT") ? "OK" : "NO DATA";
+  }
+  close() { setTimeout(() => this.onClose?.(), 0); }
+}
