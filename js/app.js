@@ -1219,46 +1219,90 @@ const ySel = $("#ymm-year"), mkSel = $("#ymm-make"), mdSel = $("#ymm-model"), ym
   const now = new Date().getFullYear() + 1;
   ySel.innerHTML = `<option value="">Year</option>` + Array.from({ length: now - 1980 }, (_, i) => `<option>${now - i}</option>`).join("");
 })();
+// Make and model lists come from data/ymm/<year>.json (tools/build_ymm.py), so the
+// dropdowns fill instantly. NHTSA's live lists are the fallback when a year or make
+// isn't bundled, and for the newest years they quietly top up the bundled list.
+const ymmFile = (y) => getJSON(`data/ymm/${y}.json`).catch(() => null);
+const ymmRecent = (y) => +y >= new Date().getFullYear() - 1;
+async function liveMakes(year) {
+  // NHTSA's product list is tidier; fall back to the VIN decoder's make lists.
+  const types = ["car", "truck", "multipurpose passenger vehicle (mpv)"];
+  const vpicP = Promise.allSettled(types.map((t) => getJSON(`${VPIC}/GetMakesForVehicleType/${encodeURIComponent(t)}?format=json`)));
+  let makes = [];
+  try {
+    const d = await within(getJSON(`${NHTSA}/products/vehicle/makes?modelYear=${year}&issueType=c`), 5000);
+    makes = (d.results || []).map((x) => x.make);
+  } catch {}
+  if (!makes.length) {
+    const lists = await vpicP;
+    makes = lists.flatMap((l) => (l.status === "fulfilled" ? l.value.Results || [] : []).map((x) => String(x.MakeName || "").toUpperCase().trim()));
+  }
+  return makes.filter(Boolean);
+}
+async function liveModels(year, make) {
+  const url = (t) => `${NHTSA}/products/vehicle/models?modelYear=${year}&make=${encodeURIComponent(make)}&issueType=${t}`;
+  const vpic = `${VPIC}/GetModelsForMakeYear/make/${encodeURIComponent(make)}/modelyear/${year}?format=json`;
+  const lists = await Promise.allSettled([within(getJSON(url("c")), 5000), within(getJSON(url("r")), 5000), within(getJSON(vpic), 8000)]);
+  return lists.flatMap((l) => (l.status === "fulfilled" ? l.value.results || l.value.Results || [] : []).map((x) => x.model || x.Model_Name));
+}
+// Merge case-insensitively, keeping the first spelling seen (bundled / NHTSA first)
+const mergeNames = (...lists) => {
+  const byKey = new Map();
+  for (const n of lists.flat()) if (n && !byKey.has(norm(n))) byKey.set(norm(n), String(n).toUpperCase().trim());
+  return [...byKey.values()].sort();
+};
+function fillMakes(makes) {
+  const keep = mkSel.value;
+  mkSel.innerHTML = `<option value="">Make</option>` + makes.map((m) => `<option value="${esc(m)}">${esc(makeName(m))}</option>`).join("");
+  mkSel.value = keep;
+  mkSel.disabled = false;
+}
+function fillModels(models) {
+  const keep = mdSel.value;
+  mdSel.innerHTML = `<option value="">Model</option>` + models.map((m) => `<option>${esc(m)}</option>`).join("");
+  mdSel.value = keep;
+  mdSel.disabled = false;
+  ymmGo.disabled = !mdSel.value;
+}
 ySel.addEventListener("change", async () => {
   mkSel.disabled = mdSel.disabled = ymmGo.disabled = true;
+  mkSel.innerHTML = `<option value="">Make</option>`;
   mdSel.innerHTML = `<option value="">Model</option>`;
-  if (!ySel.value) return;
+  const year = ySel.value;
+  if (!year) return;
   mkSel.innerHTML = `<option value="">Loading…</option>`;
+  const file = await ymmFile(year);
+  if (ySel.value !== year) return;
+  const bundled = file ? Object.keys(file) : [];
+  if (bundled.length) {
+    fillMakes(mergeNames(bundled));
+    if (!ymmRecent(year)) return;
+  }
   try {
-    // Ask NHTSA's product list and the VIN decoder's make lists at once; NHTSA's list is
-    // tidier, but don't wait more than 8 s for it.
-    const types = ["car", "truck", "multipurpose passenger vehicle (mpv)"];
-    const vpicP = Promise.allSettled(types.map((t) => getJSON(`${VPIC}/GetMakesForVehicleType/${encodeURIComponent(t)}?format=json`)));
-    let makes = [];
-    try {
-      const d = await within(getJSON(`${NHTSA}/products/vehicle/makes?modelYear=${ySel.value}&issueType=c`), 5000);
-      makes = [...new Set((d.results || []).map((x) => x.make))].sort();
-    } catch {}
-    if (!makes.length) {
-      const lists = await vpicP;
-      makes = [...new Set(lists.flatMap((l) => (l.status === "fulfilled" ? l.value.Results || [] : []).map((x) => String(x.MakeName || "").toUpperCase().trim())).filter(Boolean))].sort();
-      if (!makes.length) throw new Error("no makes");
-    }
-    mkSel.innerHTML = `<option value="">Make</option>` + makes.map((m) => `<option value="${esc(m)}">${esc(makeName(m))}</option>`).join("");
-    mkSel.disabled = false;
-  } catch { mkSel.innerHTML = `<option value="">Couldn't load makes</option>`; }
+    const live = await liveMakes(year);
+    if (ySel.value !== year) return;
+    const makes = mergeNames(bundled, live);
+    if (!makes.length) throw new Error("no makes");
+    if (makes.length !== bundled.length) fillMakes(makes);
+  } catch { if (!bundled.length) mkSel.innerHTML = `<option value="">Couldn't load makes</option>`; }
 });
 mkSel.addEventListener("change", async () => {
   mdSel.disabled = ymmGo.disabled = true;
-  if (!mkSel.value) return;
-  mdSel.innerHTML = `<option value="">Loading…</option>`;
+  mdSel.innerHTML = `<option value="">Model</option>`;
+  const year = ySel.value, make = mkSel.value;
+  if (!make) return;
+  const bundled = (await ymmFile(year))?.[make] || [];
+  if (ySel.value !== year || mkSel.value !== make) return;
+  if (bundled.length) {
+    fillModels(bundled);
+    if (!ymmRecent(year)) return;
+  } else mdSel.innerHTML = `<option value="">Loading…</option>`;
   try {
-    const url = (t) => `${NHTSA}/products/vehicle/models?modelYear=${ySel.value}&make=${encodeURIComponent(mkSel.value)}&issueType=${t}`;
-    const vpic = `${VPIC}/GetModelsForMakeYear/make/${encodeURIComponent(mkSel.value)}/modelyear/${ySel.value}?format=json`;
-    const lists = await Promise.allSettled([within(getJSON(url("c")), 5000), within(getJSON(url("r")), 5000), getJSON(vpic)]);
-    const names = lists.flatMap((l) => (l.status === "fulfilled" ? l.value.results || l.value.Results || [] : []).map((x) => x.model || x.Model_Name));
-    // Merge case-insensitively, preferring NHTSA's recall/complaint spelling
-    const byKey = new Map();
-    for (const n of names) if (n && !byKey.has(norm(n))) byKey.set(norm(n), n.toUpperCase());
-    const models = [...byKey.values()].sort();
-    mdSel.innerHTML = `<option value="">Model</option>` + models.map((m) => `<option>${esc(m)}</option>`).join("");
-    mdSel.disabled = false;
-  } catch { mdSel.innerHTML = `<option value="">Couldn't load models</option>`; }
+    const models = mergeNames(bundled, await liveModels(year, make));
+    if (ySel.value !== year || mkSel.value !== make) return;
+    if (!models.length) throw new Error("no models");
+    if (models.length !== bundled.length) fillModels(models);
+  } catch { if (!bundled.length) mdSel.innerHTML = `<option value="">Couldn't load models</option>`; }
 });
 mdSel.addEventListener("change", () => { ymmGo.disabled = !mdSel.value; });
 ymmGo.addEventListener("click", () => lookupYmm(ySel.value, mkSel.value, mdSel.value));

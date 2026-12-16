@@ -48,7 +48,7 @@ python3 -m http.server 8000
 
 | Source | Used for | License / terms |
 |---|---|---|
-| [NHTSA vPIC](https://vpic.nhtsa.dot.gov/api/) | VIN decoding, model lists | US government, public |
+| [NHTSA vPIC](https://vpic.nhtsa.dot.gov/api/) | VIN decoding, model lists (`data/ymm/`) | US government, public |
 | [NHTSA recalls & complaints](https://www.nhtsa.gov/nhtsa-datasets-and-apis) | Recalls, owner complaints | US government, public |
 | [OBDex](https://github.com/foerbsnavi/OBDex) | Generic trouble-code definitions (`data/dtc/`) | CC0 |
 | [NHTSA vehicle API](https://www.nhtsa.gov/nhtsa-datasets-and-apis) | TSBs / manufacturer communications, investigations, crash ratings | US government, public |
@@ -86,9 +86,11 @@ js/maintenance.js     oil schedules (OEM vs expert) and preventive upgrade rules
 sw.js                 service worker (offline shell, cached code lookups)
 data/oem/             make-specific code meanings, split by prefix
 data/donors/          donor-vehicle indexes (engine code / engine size -> models, years, hp)
+data/ymm/             makes and models by model year for the no-VIN picker
 data/epa/             EPA certified configurations by model year (test group -> engine code)
 data/dtc/             trouble-code JSON, split by prefix (P04.json, ...) + index.json
 tools/build_dtc.py    builds data/dtc from OBDex
+tools/build_ymm.py    builds data/ymm from NHTSA (rerun yearly)
 ```
 
 Not affiliated with NHTSA. Always verify against OEM service information.
