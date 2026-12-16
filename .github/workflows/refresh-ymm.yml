@@ -1,0 +1,29 @@
+# Weekly refresh of the bundled make/model lists for the newest model years, so the
+# "No VIN?" picker stays fast as new models appear. Commits only when NHTSA's list changed.
+name: Refresh make/model lists
+on:
+  schedule:
+    - cron: "17 9 * * 1"   # Mondays, 09:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rebuild the last three model years
+        run: |
+          y=$(date -u +%Y)
+          python3 tools/build_ymm.py $((y - 1)) $((y + 1))
+      - name: Commit if changed
+        run: |
+          git add data/ymm
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh make/model lists for the newest model years"
+          git push
