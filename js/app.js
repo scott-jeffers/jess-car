@@ -1,6 +1,7 @@
 // Jess Car — free vehicle lookup for mechanics.
 import { engineInfo } from "./engines.js";
 import { maintenancePlan, PRIORITY } from "./maintenance.js";
+import * as OBD from "./obd.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
 // Phones in a Safari tab scroll <body>, not the document (see app.css), so Safari keeps its toolbar up.
 const scroller = () => (getComputedStyle(document.body).overflowY === "auto" ? document.body : window);
@@ -1438,6 +1439,326 @@ function bindRelated() {
   dtcOut.querySelectorAll(".rel").forEach((b) => b.addEventListener("click", () => {
     dtcInput.value = b.dataset.code; searchDtc(b.dataset.code); scroller().scrollTo(0, 0);
   }));
+}
+
+// ---------- read codes from the car (Bluetooth LE OBD2 reader, see obd.js) ----------
+const obdEl = $("#obd"), clearDlg = $("#obd-clear");
+const OBD_DEMO = new URLSearchParams(location.search).get("obd") === "demo";
+const BLUEFY = "https://apps.apple.com/app/id1492822055";
+const obd = { elm: null, phase: "idle", steps: [], err: null, last: store.get("obdLast", null), titles: {} };
+const OBD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M8 11h.01M12 11h.01M16 11h.01M10 14h.01M14 14h.01"/></svg>`;
+const BT_ICON = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>`;
+const OBD_MSG = {
+  noserial: "This reader didn't offer a Bluetooth LE serial connection. It may be a classic-Bluetooth reader, which a web page can't use.",
+  connect: "Couldn't connect to the reader. Unplug it for a few seconds, plug it back in, and connect within a minute.",
+  nocar: "The reader is on, but the car didn't answer. Turn the key to ON (or start the engine) and try again.",
+  timeout: "The reader stopped answering. Unplug it for a few seconds, plug it back in, and try again.",
+  lost: "The reader disconnected.",
+  blocked: "This browser blocked Bluetooth for this page.",
+};
+const hm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const when = (t) => (new Date(t).toDateString() === new Date().toDateString() ? hm(t) : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + hm(t));
+
+function renderObd() {
+  if (!obdEl) return;
+  if (!obdSupported()) { obdEl.innerHTML = obdUnsupported(); bindObd(); return; }
+  const r = obd.last;
+  let html = "";
+  if (obd.phase === "connecting" || obd.phase === "reading" && !r) html = obdSteps();
+  else if (!obd.elm) html = obdConnectCard(!!r);
+  if (obd.err) html = `<div class="card obd-err"><b>Couldn't read the car</b><p class="small" style="margin:4px 0 0">${esc(obd.err)}</p></div>` + html;
+  if (r) html += obdResults(r);
+  obdEl.innerHTML = html;
+  bindObd();
+}
+const obdSupported = () => OBD_DEMO || OBD.supported();
+
+function obdUnsupported() {
+  if (OBD.isIOS()) return `<div class="card">
+      <div class="obd-head"><div class="obd-ico off">${OBD_ICON}</div><div><h2>Read codes from the car</h2><div class="sub">Not available in Safari</div></div></div>
+      <p style="margin:0">iPhone's Safari can't talk to Bluetooth devices. To read codes with a Bluetooth reader, open Jess Car in the free <b>Bluefy</b> browser. Everything else works right here.</p>
+      <div class="obd-btns"><a class="btn-s" href="${BLUEFY}" target="_blank" rel="noopener">Get Bluefy</a><button type="button" class="btn-s" id="obd-copy">Copy link</button></div>
+      <p class="hint">Already have a reader with its own app? Type the codes it shows into the search below.</p>
+    </div>`;
+  return `<div class="card"><div class="obd-head"><div class="obd-ico off">${OBD_ICON}</div><div><h2>Read codes from the car</h2><div class="sub">Needs Chrome or Edge</div></div></div>
+      <p class="small" style="margin:0">Reading codes with a Bluetooth OBD2 reader works in Chrome or Edge (Android, Windows, Mac). This browser can't use Bluetooth.</p></div>`;
+}
+
+function obdConnectCard(compact) {
+  const sub = obd.phase === "picking" ? "Looking for readers…" : "No sensor connected";
+  return `<div class="card">
+    <div class="obd-head"><div class="obd-ico">${OBD_ICON}</div><div><h2>Read codes from the car</h2><div class="sub"><span class="status-dot"></span>${sub}${OBD_DEMO ? " · demo" : ""}</div></div></div>
+    <button type="button" class="primary wide" id="obd-connect" style="margin-top:0">${BT_ICON} ${compact ? "Connect and re-read" : "Connect sensor"}</button>
+    ${compact ? "" : `<p class="hint">Plug a Bluetooth OBD2 reader into the port under the dash, turn the key to ON (engine can be running), then tap Connect.</p>`}
+    <details class="item obd-help"${compact ? "" : ""}><summary><b class="small">Which readers work?</b></summary>
+      <div class="body small">Bluetooth <b>LE</b> readers that use ELM327 commands, such as:
+        <ul class="obd-readers"><li>Veepeak OBDCheck BLE / BLE+</li><li>OBDLink CX</li><li>Vgate iCar Pro BLE (4.0)</li></ul>
+        <p class="muted" style="margin:8px 0 0">Older "classic Bluetooth" ELM327 readers (the kind you pair in phone Settings with PIN 1234) can't talk to a web page.</p>
+        <button type="button" class="link small" id="obd-all">Reader not in the list? Show all Bluetooth devices</button>
+      </div></details>
+  </div>`;
+}
+
+function obdSteps() {
+  const ORDER = [["paired", "Paired with reader"], ["ready", "Reader ready"], ["car", "Talking to the car"], ["reading", "Reading codes, readiness and VIN"]];
+  const done = Object.fromEntries(obd.steps);
+  const cur = ORDER.findIndex(([k]) => !(k in done));
+  return `<div class="card">
+    <div class="obd-head"><div class="obd-ico">${OBD_ICON}</div><div><h2>${obd.phase === "reading" ? "Reading" : "Connecting"}</h2><div class="sub"><span class="status-dot on"></span>${esc(done.paired || "Bluetooth reader")}</div></div></div>
+    <ul class="obd-steps">${ORDER.map(([k, label], i) => `<li><span class="s ${i < cur || cur < 0 ? "done" : i === cur ? "run" : "wait"}">${i < cur || cur < 0 ? "✓" : ""}</span><div>${label}${done[k] && k !== "reading" ? `<small>${esc(done[k])}</small>` : ""}</div></li>`).join("")}</ul>
+    <p class="hint">Takes 5 to 15 seconds. Keep the key ON.</p>
+  </div>`;
+}
+
+const carName = (r) => (r.car ? vName(r.car) + (r.car.trim ? " " + r.car.trim : "") : "Your car");
+function codeRows(list, note = () => "") {
+  return `<ul class="list">${list.map((c) => `<li class="obd-code"><b class="code-title">${esc(c)}</b><div class="t">${esc(obd.titles[c] || (isMfrRange(c) ? "Manufacturer-specific code" : "Trouble code"))}${note(c) ? `<small>${note(c)}</small>` : ""}</div><button type="button" class="link small obd-look" data-code="${esc(c)}">Look up ›</button></li>`).join("")}</ul>`;
+}
+
+function obdResults(r) {
+  const live = !!obd.elm;
+  const all = [...new Set([...r.stored, ...r.pending, ...r.permanent])];
+  const counts = [r.stored.length && `${r.stored.length} stored`, r.pending.length && `${r.pending.length} pending`, r.permanent.length && `${r.permanent.length} permanent`].filter(Boolean).join(", ");
+  const mil = r.mil
+    ? `<div class="obd-mil on"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 15h5l2-4h9v4h3l3-3h3v15h-3l-3-3h-3v5H14l-3-4H8z"/><path d="M4 17v8"/></svg><div><b>Check engine light is ON</b><span>${r.milMiles ? `On for ${r.milMiles.toLocaleString()} miles · ` : ""}${counts || "no codes reported"}</span></div></div>`
+    : `<div class="obd-mil"><div><b>Check engine light is off</b><span>${counts || "No trouble codes stored"}</span></div></div>`;
+  const grp = (label, note, list, rowNote) => list.length ? `<div class="obd-grp">${label} <em>${note}</em></div>${codeRows(list, rowNote)}` : "";
+  const notesCar = obdNotesCar(r);
+  const mons = r.monitors.filter((m) => m.done !== null);
+  const incomplete = mons.filter((m) => !m.done).length;
+  const verdict = r.mil ? ["bad", "Would fail", "Check engine light is on."]
+    : !mons.length ? ["", "Unknown", "The car didn't report readiness."]
+    : incomplete === 0 ? ["good", "Ready", "All monitors complete."]
+    : incomplete === 1 ? ["warn", "Likely OK", "Most states allow one incomplete monitor on 2001 and newer cars."]
+    : ["bad", "Not ready", "Drive it more before an emissions test."];
+  const ff = r.freeze;
+  const trimSum = ff ? ff.rows.filter((x) => x.pid === 0x06 || x.pid === 0x07).reduce((s, x) => s + (x.n || 0), 0) : 0;
+  const tip = trimSum >= 15 ? "Both fuel trims high and positive means the computer is adding fuel to make up for extra air. Check for a vacuum leak or cracked intake boot first, then the MAF sensor and fuel pressure."
+    : trimSum <= -15 ? "Both fuel trims strongly negative means the computer is pulling fuel. Look for a leaking injector, high fuel pressure, or a sensor reading wrong."
+    : "";
+  return `<div class="obd-bar"><span><span class="status-dot${live ? " on" : ""}"></span><b>${esc(r.reader || "Reader")}</b> · read ${esc(when(r.t))}</span>
+      ${live ? `<span><button type="button" class="link small" id="obd-reread"${obd.scan ? " disabled" : ""}>Re-read</button> <button type="button" class="link small muted" id="obd-disc">Disconnect</button></span>` : `<button type="button" class="link small" id="obd-forget">Hide</button>`}</div>
+    <div class="card">
+      <h2 style="margin-bottom:2px">${esc(carName(r))}</h2>
+      ${r.vin ? `<div class="vin-mono">VIN ${esc(r.vin)} · read from car${!r.car ? "" : ` · <button type="button" class="link small" id="obd-open" style="min-height:0;padding:0">Open car</button>`}</div>` : ""}
+      ${mil}
+      ${grp("Stored", "confirmed, turned the light on", r.stored, (c) => (ff && ff.code === c ? "Freeze frame saved" : ""))}
+      ${grp("Pending", "seen once, not confirmed", r.pending, () => "Sets for real if it happens again next drive")}
+      ${grp("Permanent", "can't be cleared by a reader", r.permanent, () => "Clears itself once the car re-tests and passes")}
+      ${!all.length ? `<p class="small muted" style="margin:8px 0 0">No stored, pending${r.permanentSupported ? " or permanent" : ""} codes in the engine computer. ABS, airbag and body codes need a maker-specific scan tool.</p>` : ""}
+      <div class="obd-btns">
+        ${all.length > 1 ? `<button type="button" class="btn-s" id="obd-all-codes">Look up all ${all.length}</button>` : ""}
+        ${notesCar && all.length ? `<button type="button" class="btn-s" id="obd-note">Save to notes</button>` : ""}
+        ${live && (r.stored.length || r.pending.length || r.mil) ? `<button type="button" class="btn-s obd-danger" id="obd-clear-btn"${obd.scan ? " disabled" : ""}>Clear codes…</button>` : ""}
+      </div>
+      <p class="small muted obd-saved" id="obd-saved" hidden></p>
+    </div>
+    ${obdModulesCard(r, live)}
+    ${mons.length ? `<div class="card">
+      <h2>Emissions readiness</h2>
+      <p class="small" style="margin:0">${verdict[0] ? `<span class="tag ${verdict[0]}">${verdict[1]}</span> ` : ""}${esc(verdict[2])} ${mons.length - incomplete} of ${mons.length} monitors done.</p>
+      <div class="obd-mon">${r.monitors.map((m) => `<div class="${m.done === null ? "na" : m.done ? "ok" : "no"}">${esc(m.name)}${m.done === null ? " (n/a)" : ""}</div>`).join("")}</div>
+      <dl class="specs">
+        ${r.clearedMiles !== null ? `<dt>Since codes cleared</dt><dd>${r.clearedMiles.toLocaleString()} mi${r.warmups !== null ? ` · ${r.warmups} warm-ups` : ""}</dd>` : ""}
+        ${r.mil && r.milMiles !== null ? `<dt>Light on for</dt><dd>${r.milMiles.toLocaleString()} mi</dd>` : ""}
+        ${r.volts ? `<dt>Battery at port</dt><dd>${r.volts} V</dd>` : ""}
+        ${r.protocol ? `<dt>Protocol</dt><dd class="small">${esc(r.protocol)}</dd>` : ""}
+      </dl></div>` : ""}
+    ${ff && ff.rows.length ? `<div class="card">
+      <h2>Snapshot when ${esc(ff.code)} set</h2>
+      <p class="hint" style="margin:0 0 4px">Freeze frame: what the engine was doing the moment the code was stored.</p>
+      <div class="obd-ff">${ff.rows.map((x) => `<span>${esc(x.label)}</span><b${x.flag ? ` class="hi"` : ""}>${esc(x.v)}${x.unit ? (x.unit === "%" || x.unit === "°F" ? "" : " ") + esc(x.unit) : ""}</b>`).join("")}</div>
+      ${tip ? `<div class="obd-tip"><b>Reading it:</b> ${tip}</div>` : ""}
+    </div>` : ""}`;
+}
+
+function obdModulesCard(r, live) {
+  const ms = r.modules;
+  const scanning = obd.scan;
+  let body;
+  if (scanning) body = `<p class="small" style="margin:0">Checking ${esc(scanning.name)}… ${scanning.i + 1} of ${scanning.n}</p>
+      <div class="bar" style="margin-top:8px"><div class="track"><div class="fill" style="width:${Math.round((scanning.i + 1) / scanning.n * 100)}%"></div></div></div>`;
+  else if (ms && !ms.supported) body = `<p class="small muted" style="margin:0">This car uses an older diagnostic protocol, so only the engine computer can be read with this reader.</p>`;
+  else if (ms) {
+    const hit = ms.modules.filter((m) => m.answered), quiet = ms.modules.filter((m) => !m.answered);
+    body = `${hit.length ? `<ul class="list obd-mods">${hit.map((m) => `<li><div class="obd-mod-h"><b>${esc(m.name)}</b><span class="small muted mono">${esc(m.addr)}</span>${m.codes.length ? `<span class="tag bad">${m.codes.length} code${m.codes.length > 1 ? "s" : ""}</span>` : m.noReport ? `<span class="tag">Can't read codes</span>` : `<span class="tag good">No codes</span>`}</div>
+        ${m.codes.length ? `<ul class="list">${m.codes.map((c) => `<li class="obd-code"><b class="code-title">${esc(c.code)}</b><div class="t">${esc(obd.titles[c.code] || "Trouble code")}<small>${[c.active ? "Active now" : c.confirmed ? "Stored" : "Pending", c.ftb ? `type ${c.ftb.toString(16).toUpperCase().padStart(2, "0")}` : ""].filter(Boolean).join(" · ")}</small></div><button type="button" class="link small obd-look" data-code="${esc(c.code)}">Look up ›</button></li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>`
+      : `<p class="small muted" style="margin:0">No other modules answered.</p>`}
+      ${quiet.length ? `<p class="small muted" style="margin:10px 0 0">Didn't answer: ${esc([...new Set(quiet.map((m) => m.name))].join(", "))}. That module may not exist on this car, may use a different address, or may sit behind a security gateway (many 2018+ Chrysler / Jeep / Ram and 2020+ GM).</p>` : ""}
+      <p class="small muted" style="margin:6px 0 0">Scanned ${esc(when(ms.t))}. Read-only: Clear codes only clears the engine computer.</p>`;
+  } else body = `<p class="small muted" style="margin:0">Check ABS, airbag, body, steering and transmission computers for their own codes. Read-only, takes about 10 seconds.</p>`;
+  return `<div class="card" id="obd-mods-card">
+    <h2>Other modules</h2>
+    ${body}
+    ${live && !scanning && (!ms || ms.supported) ? `<button type="button" class="btn-s" id="obd-scan" style="margin-top:10px">${ms ? "Scan again" : "Scan ABS, airbag, body and more"}</button>` : ""}
+    ${!live && !ms ? `<p class="small muted" style="margin:6px 0 0">Connect the reader to scan.</p>` : ""}
+  </div>`;
+}
+
+async function obdScanModules() {
+  if (!obd.elm || obd.scan) return;
+  const r = obd.last;
+  const group = (r.car && makeGroup(r.car.make)) || makeSel.value;
+  obd.scan = { i: 0, n: 1, name: "modules" };
+  renderObd();
+  try {
+    const res = await OBD.scanModules(obd.elm, group, (i, n, name) => { obd.scan = { i, n, name }; const c = $("#obd-mods-card"); if (c) c.outerHTML = obdModulesCard(r, true); });
+    r.modules = { ...res, t: Date.now() };
+    const extra = { stored: res.modules.flatMap((m) => m.codes.map((c) => c.code)), pending: [], permanent: [] };
+    await obdTitles(extra);
+    store.set("obdLast", r);
+  } catch (e) {
+    obd.err = OBD_MSG[e.kind] || e.message;
+    if (e.kind === "lost") obd.elm = null;
+  }
+  obd.scan = null;
+  renderObd();
+}
+
+function obdNotesCar(r) {
+  if (r.car && r.vin) return { vin: r.vin, year: r.car.year, make: r.car.make, model: r.car.model, trim: r.car.trim };
+  if (!r.vin && curVehicle) return curVehicle;
+  return null;
+}
+function obdNoteText(r) {
+  const t = (c) => `${c}${obd.titles[c] ? " " + obd.titles[c] : ""}`;
+  return [`Code scan (${r.reader || "reader"}): light ${r.mil ? "ON" : "off"}.`,
+    r.stored.length && `Stored: ${r.stored.map(t).join("; ")}.`,
+    r.pending.length && `Pending: ${r.pending.map(t).join("; ")}.`,
+    r.permanent.length && `Permanent: ${r.permanent.join(", ")}.`,
+    ...(r.modules?.modules || []).filter((m) => m.codes.length).map((m) => `${m.name}: ${m.codes.map((c) => t(c.code)).join("; ")}.`),
+    r.freeze && r.freeze.rows.length && `Freeze frame (${r.freeze.code}): ${r.freeze.rows.slice(0, 7).map((x) => `${x.label} ${x.v}${x.unit === "%" ? "%" : x.unit ? " " + x.unit : ""}`).join(", ")}.`,
+  ].filter(Boolean).join("\n");
+}
+function obdSaveNote(r) {
+  const v = obdNotesCar(r);
+  if (!v) return false;
+  const l = notesFor(v);
+  l.unshift({ t: Date.now(), text: obdNoteText(r), miles: "" });
+  saveNotes(v, l);
+  if (!isSaved(v)) toggleSave(v);
+  if (curVehicle && vKey(curVehicle) === vKey(v) && $("#notes")) renderNotes(curVehicle);
+  return true;
+}
+
+function bindObd() {
+  $("#obd-connect")?.addEventListener("click", () => obdConnect(false));
+  $("#obd-all")?.addEventListener("click", () => obdConnect(true));
+  $("#obd-copy")?.addEventListener("click", (e) => {
+    navigator.clipboard?.writeText(location.origin + location.pathname).then(() => { e.target.textContent = "Copied"; }, () => {});
+  });
+  $("#obd-reread")?.addEventListener("click", () => obdRead());
+  $("#obd-disc")?.addEventListener("click", () => { obd.elm?.link.close(); obd.elm = null; renderObd(); });
+  $("#obd-forget")?.addEventListener("click", () => { obd.last = null; store.set("obdLast", null); renderObd(); });
+  $("#obd-open")?.addEventListener("click", () => { showTab("vehicle"); vinInput.value = obd.last.vin; lookupVin(obd.last.vin); });
+  $("#obd-clear-btn")?.addEventListener("click", openClear);
+  $("#obd-scan")?.addEventListener("click", obdScanModules);
+  $("#obd-note")?.addEventListener("click", (e) => {
+    if (obdSaveNote(obd.last)) { e.target.disabled = true; e.target.textContent = "Saved to notes"; }
+  });
+  const look = (q) => { dtcInput.value = q; searchDtc(q); setTimeout(() => dtcOut.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+  obdEl.querySelectorAll(".obd-look").forEach((b) => b.addEventListener("click", () => look(b.dataset.code)));
+  $("#obd-all-codes")?.addEventListener("click", () => { const r = obd.last; look([...new Set([...r.stored, ...r.pending, ...r.permanent])].join(" ")); });
+}
+
+async function obdConnect(showAll) {
+  obd.err = null;
+  let link;
+  try {
+    if (OBD_DEMO) link = new OBD.DemoLink();
+    else { obd.phase = "picking"; renderObd(); link = new OBD.BleLink(await OBD.pickReader(showAll)); }
+    obd.phase = "connecting"; obd.steps = []; renderObd();
+    const step = (k, v) => { obd.steps.push([k, v ?? ""]); renderObd(); };
+    obd.elm = await OBD.connect(link, step);
+    obd.elm.onClose = () => { if (obd.elm) { obd.elm = null; renderObd(); } };
+    await obdRead(step);
+  } catch (e) {
+    link?.close();
+    obd.elm = null;
+    if (e.kind !== "cancelled") obd.err = OBD_MSG[e.kind] || e.message || "Something went wrong talking to the reader.";
+  }
+  obd.phase = "idle";
+  renderObd();
+}
+
+async function obdRead(step) {
+  if (!obd.elm) return;
+  obd.err = null;
+  obd.phase = "reading";
+  if (!step) { obdEl.querySelector("#obd-reread")?.setAttribute("disabled", ""); }
+  try {
+    const r = await OBD.readAll(obd.elm, step);
+    if (r.vin) {
+      const prev = obd.last?.vin === r.vin ? obd.last.car : null;
+      r.car = prev || await getJSON(`${VPIC}/DecodeVinValues/${r.vin}?format=json`)
+        .then((d) => { const x = d.Results?.[0] || {}; return x.Make && x.ModelYear ? { year: x.ModelYear, make: x.Make, model: x.Model, trim: x.Trim } : null; })
+        .catch(() => null);
+      if (r.car) setCodeVehicle(r.car);
+    }
+    await obdTitles(r);
+    obd.last = r;
+    store.set("obdLast", r);
+  } catch (e) {
+    obd.err = OBD_MSG[e.kind] || e.message;
+    if (e.kind === "lost") obd.elm = null;
+  }
+  obd.phase = "idle";
+  renderObd();
+}
+
+async function obdTitles(r) {
+  const group = makeSel.value;
+  const codes = [...new Set([...r.stored, ...r.pending, ...r.permanent, r.freeze?.code].filter(Boolean))].filter((c) => !obd.titles[c]);
+  await Promise.all(codes.map(async (c) => {
+    const [g, o] = await Promise.all([loadCode(c).catch(() => null), loadOem(c).catch(() => ({}))]);
+    const t = (group && o[group]) || g?.t || Object.values(o)[0];
+    if (t) obd.titles[c] = t;
+  }));
+}
+
+function openClear() {
+  const r = obd.last;
+  const v = obdNotesCar(r);
+  const codes = [...new Set([...r.stored, ...r.pending])];
+  clearDlg.innerHTML = `<form method="dialog" class="obd-sheet">
+    <div class="grab"></div>
+    <h2>Clear codes and turn off the light?</h2>
+    <p class="small muted" style="margin:0">Turn the engine off and leave the key ON first.</p>
+    <ul class="obd-warn">
+      <li><span>Erases ${codes.length ? esc(codes.join(", ")) + (r.freeze ? " and the freeze frame snapshot" : "") : "the stored data"}.</span></li>
+      <li><span>Resets all readiness monitors. The car will <b>fail an emissions test</b> until it has been driven 50 to 100 miles over a few days.</span></li>
+      <li><span>Doesn't fix anything. If the fault is still there, the light comes back.</span></li>
+      ${r.modules?.modules?.some((m) => m.codes.length) ? `<li><span>Only clears the engine computer. ABS, airbag and other module codes stay.</span></li>` : ""}
+      ${r.permanent.length ? `<li><span>Permanent code${r.permanent.length > 1 ? "s" : ""} ${esc(r.permanent.join(", "))} stay${r.permanent.length > 1 ? "" : "s"} until the car re-tests itself.</span></li>` : ""}
+    </ul>
+    ${v ? `<label class="obd-check"><input type="checkbox" id="obd-keep" checked> Save these codes to ${esc(vName(v))} notes first</label>` : ""}
+    <p class="small error" id="obd-clear-msg" hidden></p>
+    <div class="obd-btns two"><button value="cancel" class="btn-s">Cancel</button><button type="button" id="obd-clear-go" class="btn-s obd-danger fill">Clear codes</button></div>
+  </form>`;
+  clearDlg.showModal();
+  $("#obd-clear-go").addEventListener("click", async (e) => {
+    const msg = $("#obd-clear-msg"), btn = e.target;
+    msg.hidden = true;
+    if (!obd.elm) { msg.textContent = "The reader disconnected. Connect again first."; msg.hidden = false; return; }
+    btn.disabled = true; btn.textContent = "Clearing…";
+    try {
+      const rpm = await OBD.engineRpm(obd.elm);
+      if (rpm && rpm > 300) { msg.textContent = "The engine is running. Turn it off, leave the key ON, then try again."; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes"; return; }
+      if ($("#obd-keep")?.checked) obdSaveNote(r);
+      const ok = await OBD.clearCodes(obd.elm);
+      if (!ok) { msg.textContent = "The car didn't accept the clear command. Engine off, key ON, then try again."; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes"; return; }
+      clearDlg.close();
+      await obdRead();
+    } catch (err) {
+      msg.textContent = OBD_MSG[err.kind] || err.message; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes";
+    }
+  });
+}
+clearDlg?.addEventListener("click", (e) => { if (e.target === clearDlg) clearDlg.close(); });
+if (obd.last) obdTitles(obd.last).then(renderObd);
+renderObd();
+if (!OBD_DEMO && OBD.supported() && navigator.bluetooth.getAvailability) {
+  navigator.bluetooth.getAvailability().then((ok) => { if (!ok && !obd.elm) { const s = obdEl.querySelector(".obd-head .sub"); if (s) s.textContent = "Bluetooth looks off. Turn it on to connect."; } }).catch(() => {});
 }
 
 // ---------- home: recent + saved vehicles ----------

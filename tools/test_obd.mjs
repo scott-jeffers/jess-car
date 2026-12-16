@@ -1,0 +1,73 @@
+// Unit tests for js/obd.js response parsing and the simulated scan. Run: node tools/test_obd.mjs
+import assert from "node:assert/strict";
+import { lines, messages, parseDtcs, parseStatus, parseVin, pidData, dtcName, connect, readAll, clearCodes, DemoLink } from "../js/obd.js";
+
+const M = (text, can, sent = "") => messages(lines(text, sent), can);
+
+// DTC naming
+assert.equal(dtcName(0x01, 0x71), "P0171");
+assert.equal(dtcName(0xc1, 0x00), "U0100");
+assert.equal(dtcName(0x41, 0x23), "C0123");
+assert.equal(dtcName(0x9a, 0x0b), "B1A0B");
+
+// CAN, single frame, spaces off, echo still on
+assert.deepEqual(parseDtcs(M("03\r4302017104 20\r", true, "03"), 0x43, true), ["P0171", "P0420"]);
+// CAN, no codes
+assert.deepEqual(parseDtcs(M("4300", true), 0x43, true), []);
+// CAN, multi-frame (4 codes) plus a second ECU with one code
+assert.deepEqual(parseDtcs(M("00A\r0:43040171042003\r1:0101330000\r4701", true), 0x43, true), ["P0171", "P0420", "P0301", "P0133"]);
+assert.deepEqual(parseDtcs(M("43 01 01 33\r43 01 C1 00", true), 0x43, true), ["P0133", "U0100"]);
+// Legacy (J1850 / ISO 9141): no count byte, 3 codes a line, 00 00 padding
+assert.deepEqual(parseDtcs(M("SEARCHING...\r43 01 71 04 20 00 00\r43 03 01 00 00 00 00", false), 0x43, false), ["P0171", "P0420", "P0301"]);
+// NO DATA
+assert.deepEqual(parseDtcs(M("NO DATA", true), 0x47, true), []);
+
+// Mode 01 PID 01 status
+const st = parseStatus(pidData(M("41 01 82 07 65 04", true), 0x01));
+assert.equal(st.mil, true); assert.equal(st.count, 2); assert.equal(st.diesel, false);
+const byName = Object.fromEntries(st.monitors.map((m) => [m.name, m.done]));
+assert.equal(byName.Misfire, true); assert.equal(byName.EVAP, false); assert.equal(byName.Catalyst, true);
+assert.equal(byName.EGR, null); assert.equal(byName["Heated catalyst"], null);
+assert.ok(!("A/C refrigerant" in byName));
+
+// VIN, CAN multi-frame
+assert.equal(parseVin(M("014\r0: 49 02 01 31 39 58\r1: 46 42 32 46 35 38 43\r2: 45 33 30 34 39 31 38", true)), "19XFB2F58CE304918");
+// VIN, legacy 5-line answer
+assert.equal(parseVin(M("49 02 01 00 00 00 31\r49 02 02 47 31 4A 43\r49 02 03 35 34 34 34\r49 02 04 52 37 32 35\r49 02 05 32 33 36 37", false)), "1G1JC5444R7252367");
+
+// Freeze frame data includes frame byte
+assert.deepEqual(pidData(M("42 0C 00 21 98", true), 0x0c, 2), [0x21, 0x98]);
+
+// End to end with the simulated reader
+const elm = await connect(new DemoLink());
+assert.equal(elm.can, true);
+const r = await readAll(elm);
+assert.deepEqual(r.stored, ["P0171", "P0420"]);
+assert.deepEqual(r.pending, ["P0301"]);
+assert.deepEqual(r.permanent, ["P0420"]);
+assert.equal(r.vin, "19XFB2F58CE304918");
+assert.equal(r.milMiles, 312); assert.equal(r.clearedMiles, 1284); assert.equal(r.warmups, 41);
+assert.equal(r.freeze.code, "P0171");
+assert.equal(r.freeze.rows.find((x) => x.pid === 0x07).v, "+18.0");
+assert.equal(r.freeze.rows.find((x) => x.pid === 0x0d).v, 42);
+assert.equal(await clearCodes(elm), true);
+const r2 = await readAll(elm);
+assert.deepEqual(r2.stored, []); assert.equal(r2.mil, false); assert.equal(r2.freeze, null);
+console.log("obd tests passed");
+
+// ---------- module scan ----------
+const { parseUds, parseKwp, scanModules } = await import("../js/obd.js");
+const u = parseUds(M("00B\r0:5902FF404031\r1:09C1000008", true));
+assert.deepEqual(u.map((x) => [x.code, x.ftb, x.active, x.confirmed]), [["C0040", 0x31, true, true], ["U0100", 0, false, true]]);
+assert.deepEqual(parseUds(M("59 02 FF 01 71 00 50", true)), []); // test not completed only: skipped
+assert.equal(parseUds(M("7F 19 11", true)), null);
+assert.deepEqual(parseKwp(M("58 02 01 71 60 C1 00 20", true)).map((x) => x.code), ["P0171", "U0100"]);
+const elm2 = await connect(new DemoLink());
+const sc = await scanModules(elm2, "", () => {});
+const byAddr = Object.fromEntries(sc.modules.map((m) => [m.addr, m]));
+assert.equal(byAddr["760"].codes.length, 2);
+assert.equal(byAddr["737"].codes[0].code, "B0012");
+assert.equal(byAddr["7B0"].answered, true); assert.equal(byAddr["7B0"].noReport, true);
+assert.equal(byAddr["7D1"].answered, false);
+assert.equal(byAddr["7E1"].answered, true);
+console.log("module scan tests passed");

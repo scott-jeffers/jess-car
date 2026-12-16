@@ -486,3 +486,77 @@ ul.ups .body p { margin: 4px 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------------- read codes from the car (Bluetooth OBD2 reader) ---------------- */
+.obd-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.obd-head h2 { margin: 0 !important; }
+.obd-head .sub { font-size: .875rem; color: var(--muted); }
+.obd-ico { width: 44px; height: 44px; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
+.obd-ico.off { background: var(--chip); color: var(--muted); }
+.obd-ico svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#obd-connect { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; vertical-align: 1px; }
+.status-dot.on { background: var(--good); }
+.obd-help { margin-top: 6px; }
+.obd-readers { margin: 6px 0 0; padding-left: 18px; }
+.obd-err { border-left: 4px solid var(--bad); }
+.obd-err b { color: var(--bad); }
+.obd-steps { list-style: none; padding: 0; margin: 0; }
+.obd-steps li { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line-soft); }
+.obd-steps li:first-child { border-top: 0; }
+.obd-steps .s { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: .8rem; font-weight: 700; }
+.obd-steps .done { background: color-mix(in srgb, var(--good) 22%, transparent); color: var(--good); }
+.obd-steps .run { border: 3px solid var(--accent); border-right-color: transparent; animation: obd-spin .8s linear infinite; }
+.obd-steps .wait { border: 2px solid var(--line); }
+.obd-steps small { display: block; color: var(--muted); font-size: .8rem; font-family: var(--mono); }
+@keyframes obd-spin { to { transform: rotate(360deg); } }
+.obd-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .85rem; color: var(--muted); background: var(--card); border-radius: var(--radius); padding: 0 12px; margin-bottom: 12px; min-height: 48px; }
+.obd-bar b { color: var(--ink); font-weight: 600; }
+.obd-bar button.link { text-decoration: none; margin-left: 10px; }
+.obd-bar button.muted { color: var(--muted); }
+.obd-mil { display: flex; align-items: center; gap: 12px; background: var(--sunk); border-radius: var(--radius); padding: 12px; margin: 8px 0 4px; }
+.obd-mil.on { background: color-mix(in srgb, var(--bad-fill) 16%, var(--card)); }
+.obd-mil svg { width: 34px; height: 34px; color: #E89A00; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
+.obd-mil b { font: 700 1.25rem/1.1 var(--cond); display: block; }
+.obd-mil span { font-size: .85rem; color: var(--muted); }
+.obd-grp { font: 700 1.05rem/1 var(--cond); letter-spacing: .02em; text-transform: uppercase; color: var(--muted); margin: 16px 0 2px; display: flex; justify-content: space-between; gap: 8px; }
+.obd-grp em { font-style: normal; font-family: var(--sans); text-transform: none; font-weight: 500; font-size: .8rem; letter-spacing: 0; text-align: right; }
+.list > li.obd-code { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
+.obd-code .code-title { font-size: 1.05rem; min-width: 62px; padding-top: 10px; }
+.obd-code .t { flex: 1; min-width: 0; padding-top: 10px; }
+.obd-code .t small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
+.obd-code .obd-look { text-decoration: none; white-space: nowrap; }
+.obd-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.obd-btns.two > * { flex: 1; justify-content: center; }
+.obd-danger { color: var(--bad); border-color: var(--bad); }
+.obd-danger.fill { background: var(--bad-fill); color: #fff; border-color: var(--bad-fill); }
+.obd-mon { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.obd-mon div { background: var(--sunk); border-radius: 6px; padding: 8px 10px; font-size: .9rem; display: flex; gap: 8px; align-items: center; }
+.obd-mon .ok::before { content: "✓"; color: var(--good); font-weight: 700; }
+.obd-mon .no::before { content: "○"; color: var(--warn); font-weight: 700; }
+.obd-mon .na { color: var(--muted); }
+.obd-mon .na::before { content: "–"; }
+.obd-ff { display: grid; grid-template-columns: 1fr auto; margin-top: 6px; }
+.obd-ff span, .obd-ff b { padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: .95rem; }
+.obd-ff b { font-family: var(--mono); font-weight: 600; text-align: right; padding-left: 10px; }
+.obd-ff .hi { color: var(--warn); }
+.obd-tip { background: var(--accent-wash); border-radius: var(--radius); padding: 10px 12px; font-size: .9rem; margin-top: 12px; }
+.obd-mods > li { padding: 10px 0; }
+.obd-mod-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.obd-mod-h b { flex: 1; min-width: 0; }
+#obd-clear { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92dvh; background: var(--card); color: var(--ink); border-radius: 16px 16px 0 0; }
+#obd-clear::backdrop { background: rgba(0, 0, 0, .55); }
+.obd-sheet { padding: 10px 18px calc(env(safe-area-inset-bottom) + 20px); }
+.obd-sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
+.obd-sheet h2 { font: 700 1.5rem/1.1 var(--cond); margin: 0 0 4px; }
+.obd-warn { list-style: none; margin: 10px 0 0; padding: 0; }
+.obd-warn li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: .92rem; }
+.obd-warn li:first-child { border-top: 0; }
+.obd-warn li::before { content: "!"; flex: none; width: 20px; height: 20px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); font-weight: 800; font-size: .8rem; display: grid; place-items: center; margin-top: 1px; }
+.obd-check { display: flex; gap: 10px; align-items: center; margin: 14px 0 4px; font-weight: 500; font-size: .95rem; }
+@media (min-width: 960px) {
+  #tab-codes.active { grid-template-columns: 400px 1fr; }
+  #obd { grid-column: 1; grid-row: 1; }
+  #tab-codes #dtc-form { grid-column: 1; grid-row: 2; position: static; }
+  #dtc-out { grid-column: 2; grid-row: 1 / span 2; }
+}
