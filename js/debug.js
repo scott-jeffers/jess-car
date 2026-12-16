@@ -61,19 +61,19 @@ function measure() {
     ["tab bar padding-bottom", navEl ? px(parseFloat(getComputedStyle(navEl).paddingBottom)) : "—"],
     ["tab bar fix (moved down)", navEl?.dataset.lift || "0"],
     ["gap under tab bar", shown ? `${px(innerHeight - nav.bottom)} (vs innerHeight), ${px(screen.height - nav.bottom)} (vs screen)` : "—"],
-    ["scrollY", px(scrollY)],
+    ["scrollY / body scrollTop", `${px(scrollY)} / ${px(document.body.scrollTop)}`],
     ["body classes", document.body.className || "(none)"],
     ["DPR", String(devicePixelRatio)],
     ["iOS (from UA)", /OS (\d+[_\d]*) like Mac/.exec(navigator.userAgent)?.[1]?.replace(/_/g, ".") ?? "not iOS"],
   ];
   const gap = shown ? Math.round((innerHeight - nav.bottom) * 10) / 10 : null;
-  const brief = `inner ${innerHeight}, vv ${vv ? `${px(vv.height)}@${px(vv.offsetTop)}` : "—"}, bar ${shown ? `${px(nav.top)}→${px(nav.bottom)}` : "—"}, scroll ${px(scrollY)}`;
+  const brief = `inner ${innerHeight}, vv ${vv ? `${px(vv.height)}@${px(vv.offsetTop)}` : "—"}, bar ${shown ? `${px(nav.top)}→${px(nav.bottom)}` : "—"}, scroll ${px(scrollY + document.body.scrollTop)}`;
   return { rows, nav: shown ? nav : null, layoutBottom, gap, brief };
 }
 
 let root = null, raf = 0, poll = 0, timers = [], small = false, worst = null, log = [], lastGap = null, last = null, copied = false;
 const EVENTS = [[window, "resize"], [window, "scroll"], [window, "orientationchange"], [window, "pageshow"], [window, "focusout"],
-  [document, "visibilitychange"], [window.visualViewport, "resize"], [window.visualViewport, "scroll"]];
+  [document, "visibilitychange"], [document.body, "scroll"], [window.visualViewport, "resize"], [window.visualViewport, "scroll"]];
 const handlers = new Map();
 
 function update(why) {

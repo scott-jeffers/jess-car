@@ -130,6 +130,18 @@ a { color: var(--link); text-underline-offset: 2px; }
   .tabbar.kb { visibility: hidden; opacity: 0; pointer-events: none; }
 }
 
+/* Phone in a Safari tab: lock the tab bar above Safari's toolbar, and make it a slim single row.
+   The page scrolls inside <body> instead of the document, so Safari never sees a page scroll and
+   never hides its toolbar. That stops the tab bar sliding down ~108pt and growing 34pt (home-bar
+   padding) every time the scroll direction changes. The Home Screen app keeps the taller bar. */
+@media (max-width: 959px) and (display-mode: browser) {
+  :root { --tabbar-h: 44px; }
+  html { height: 100%; overflow: hidden; }
+  body { height: 100%; min-height: 0; overflow-y: auto; scroll-padding-top: calc(var(--top-h, 0px) + var(--nav-h, 0px) + 8px); }
+  .tabbar button { flex-direction: row; gap: 8px; font-size: .8rem; }
+  .tabbar svg { width: 22px; height: 22px; }
+}
+
 /* ---------------- layout ---------------- */
 main {
   max-width: 720px; margin: 0 auto;
