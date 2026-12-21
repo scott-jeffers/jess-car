@@ -1,6 +1,6 @@
 # Jess Car
 
-A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and get:
+A free, mobile-first web app for mechanics. Enter a VIN, scan the VIN barcode on the door jamb with the phone camera, or pick year/make/model, and get:
 
 - **Decoded specs**: engine, transmission, drive, trim, GVWR, plant and more (NHTSA vPIC)
 - **Manufacturer engine**: engine family and generation (e.g. EA888 Gen 3, 5.3L Gen V L84, 3.6L Pentastar) and the OEM engine code. Codes decoded from the VIN (GM RPO, Toyota, Chrysler sales code) are marked **From VIN**. Codes from EPA certification records for the VIN's emissions test group (VW/Audi, Hyundai/Kia, BMW/Mini, Mercedes) are marked **EPA cert · VIN**. Codes from curated rules in `js/engines.js` are marked **Likely**. You can save the confirmed code from the engine label
@@ -24,6 +24,7 @@ A free, mobile-first web app for mechanics. Enter a VIN (or year/make/model) and
 - **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
 - **Trouble codes**: about 9,500 generic OBD-II codes, each with its likely causes, symptoms, difficulty and labor hours, plus manufacturer-specific meanings (P1xxx etc.) for 16 make groups. The make is set automatically from the looked-up vehicle. Look up several codes at once or search by keyword
 - **Read codes from the car**: connect a Bluetooth LE OBD2 reader (ELM327 commands, e.g. Veepeak OBDCheck BLE, OBDLink CX, Vgate iCar Pro BLE) from the Codes tab. Reads the check engine light, stored / pending / permanent codes, readiness monitors, freeze frame and the VIN, and can clear engine codes after a warning. "Other modules" scans ABS, airbag, body, steering and transmission computers read-only (UDS 0x19, KWP 0x18 fallback) at make-specific CAN addresses in `js/obd.js`; modules that don't answer are listed as such. Uses Web Bluetooth, so it works in Chrome / Edge (Android, Windows, Mac) and the Bluefy browser on iPhone, not Safari. Try it without a reader at `?obd=demo`. Parser tests: `node tools/test_obd.mjs`
+- **VIN barcode scanner**: "Scan VIN barcode" under the VIN field opens the rear camera and reads the barcode on the driver's door jamb sticker (Code 39, Code 128, Data Matrix or QR). Android Chrome uses its built-in BarcodeDetector; iPhone Safari and other browsers use ZXing-C++ as WebAssembly, self-hosted in `vendor/zxing/` (MIT / Apache-2.0) and loaded only on the first scan. A read counts only when the VIN's check digit validates; VINs without one (many European and Asian cars) need two matching reads. Typing stays the fallback. Tests: `node tools/test_vin.mjs`
 - **Garage and notes**: save vehicles and log fixes. Everything stays on the device (localStorage)
 
 It runs well in Safari on iPhone: no zoom when you tap a field, layout that respects the notch and home bar, light and dark mode, offline caching, and Add to Home Screen.
