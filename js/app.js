@@ -2,6 +2,8 @@
 import { engineInfo } from "./engines.js";
 import { maintenancePlan, PRIORITY } from "./maintenance.js";
 import * as OBD from "./obd.js";
+import { vinCheckDigitOk } from "./vin.js";
+import { scanVin, scanSupported, preloadScanner } from "./scan.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
 // Phones in a Safari tab scroll <body>, not the document (see app.css), so Safari keeps its toolbar up.
 const scroller = () => (getComputedStyle(document.body).overflowY === "auto" ? document.body : window);
@@ -69,19 +71,6 @@ function showTab(name) {
 document.querySelectorAll(".tabbar button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
 // ---------- VIN helpers ----------
-const VIN_MAP = { A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9, S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9 };
-const VIN_W = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2];
-function vinCheckDigitOk(vin) {
-  let sum = 0;
-  for (let i = 0; i < 17; i++) {
-    const c = vin[i];
-    const v = /\d/.test(c) ? +c : VIN_MAP[c];
-    if (v === undefined) return false;
-    sum += v * VIN_W[i];
-  }
-  const r = sum % 11;
-  return vin[8] === (r === 10 ? "X" : String(r));
-}
 const cleanVin = (s) => norm(s).replace(/[IOQ]/g, (c) => ({ I: "1", O: "0", Q: "0" }[c]));
 
 // ---------- vehicle lookup ----------
@@ -107,6 +96,23 @@ $("#vin-form").addEventListener("submit", (e) => {
   }
   lookupVin(vin);
 });
+
+// Camera scan of the VIN barcode (door jamb sticker). Typing stays the fallback.
+const scanBtn = $("#vin-scan-btn");
+if (scanSupported()) {
+  scanBtn.hidden = false;
+  scanBtn.addEventListener("click", async () => {
+    preloadScanner();
+    vinInput.blur();
+    const r = await scanVin();
+    if (r?.vin) {
+      vinInput.value = r.vin;
+      lookupVin(r.vin);
+    } else if (r?.typed) {
+      vinInput.focus();
+    }
+  });
+}
 
 let navVin = null; // VIN of the lookup in flight, so its own hash change isn't treated as navigation
 async function lookupVin(vin) {

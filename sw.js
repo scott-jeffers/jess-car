@@ -1,6 +1,6 @@
 // Offline support: app shell is cached; trouble-code files are cached as they're used;
 // NHTSA API calls go network-first with a cached fallback.
-const VERSION = "jc-v26";
+const VERSION = "jc-v27";
 const API_CACHE = "jc-api";
 const SHELL = [
   "./",
@@ -18,6 +18,8 @@ const SHELL = [
   "js/maintenance.js",
   "js/obd.js",
   "js/parts.js",
+  "js/scan.js",
+  "js/vin.js",
   "manifest.webmanifest",
   "icons/icon.svg",
   "icons/apple-touch-icon.png",
@@ -49,7 +51,7 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === location.origin) {
     // App code (HTML/JS/CSS): network first so a new deploy shows up on the next load;
     // cached copy when offline. Data files: cache first (they rarely change).
-    const isData = url.pathname.includes("/data/") || url.pathname.includes("/icons/");
+    const isData = url.pathname.includes("/data/") || url.pathname.includes("/icons/") || url.pathname.includes("/vendor/");
     e.respondWith(
       caches.open(VERSION).then(async (cache) => {
         const hit = await cache.match(req, { ignoreSearch: true });

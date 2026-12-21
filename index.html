@@ -50,7 +50,8 @@
                  spellcheck="false" maxlength="17" placeholder="17-character VIN" enterkeyhint="search">
           <button type="submit" class="primary">Look up VIN</button>
         </div>
-        <p class="hint" id="vin-hint">Tip: tap the field, then the Scan Text button on the iPhone keyboard to read the VIN off the dash or door jamb.</p>
+        <button type="button" id="vin-scan-btn" class="btn-sec scan-btn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M12.5 8v8M15 8v8M17 8v8"/></svg>Scan VIN barcode</button>
+        <p class="hint" id="vin-hint">Scan reads the barcode on the driver's door jamb sticker. For the plate under the windshield, tap the VIN field and use Scan Text on the iPhone keyboard.</p>
         <details class="ymm">
           <summary>No VIN? Search by year, make and model</summary>
           <div class="grid3">
