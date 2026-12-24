@@ -1,0 +1,20 @@
+{
+  "name": "jess-car-ios",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "sync": "npm run build && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^9.0.0",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "appId": "com.jesscar.app",
+  "appName": "Jess Car",
+  "webDir": "www",
+  "backgroundColor": "#E6E9E8",
+  "ios": { "contentInset": "never", "allowsLinkPreview": false }
+}

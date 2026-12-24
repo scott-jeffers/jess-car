@@ -1230,7 +1230,8 @@ function renderGarage() {
       <h2>About</h2>
       <p>Free and ad-free. Everything you save stays on this device.</p>
       <p class="muted">Sources: NHTSA vPIC VIN decoder, NHTSA recalls & complaints, the <a href="https://github.com/foerbsnavi/OBDex" target="_blank" rel="noopener">OBDex</a> trouble-code dataset (CC0), and <a href="https://github.com/Wal33D/dtc-database" target="_blank" rel="noopener">dtc-database</a> for make-specific codes (MIT). Not affiliated with NHTSA. Always verify against OEM service information.</p>
-      <p class="muted">Add to Home Screen: tap Share → Add to Home Screen in Safari.</p>
+      <p><a href="https://jess-car.com/privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
+      <p class="muted web-only">Add to Home Screen: tap Share → Add to Home Screen in Safari.</p>
     </div>`;
   const all = [...g, ...r];
   el.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => {
@@ -1455,7 +1456,7 @@ const obd = { elm: null, phase: "idle", steps: [], err: null, last: store.get("o
 const OBD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M8 11h.01M12 11h.01M16 11h.01M10 14h.01M14 14h.01"/></svg>`;
 const BT_ICON = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>`;
 const OBD_MSG = {
-  noserial: "This reader didn't offer a Bluetooth LE serial connection. It may be a classic-Bluetooth reader, which a web page can't use.",
+  noserial: "This reader didn't offer a Bluetooth LE serial connection. It may be a classic-Bluetooth reader, which Jess Car can't use.",
   connect: "Couldn't connect to the reader. Unplug it for a few seconds, plug it back in, and connect within a minute.",
   nocar: "The reader is on, but the car didn't answer. Turn the key to ON (or start the engine) and try again.",
   timeout: "The reader stopped answering. Unplug it for a few seconds, plug it back in, and try again.",
@@ -1499,7 +1500,7 @@ function obdConnectCard(compact) {
     <details class="item obd-help"${compact ? "" : ""}><summary><b class="small">Which readers work?</b></summary>
       <div class="body small">Bluetooth <b>LE</b> readers that use ELM327 commands, such as:
         <ul class="obd-readers"><li>Veepeak OBDCheck BLE / BLE+</li><li>OBDLink CX</li><li>Vgate iCar Pro BLE (4.0)</li></ul>
-        <p class="muted" style="margin:8px 0 0">Older "classic Bluetooth" ELM327 readers (the kind you pair in phone Settings with PIN 1234) can't talk to a web page.</p>
+        <p class="muted" style="margin:8px 0 0">Older "classic Bluetooth" ELM327 readers (the kind you pair in phone Settings with PIN 1234) won't work with Jess Car.</p>
         <button type="button" class="link small" id="obd-all">Reader not in the list? Show all Bluetooth devices</button>
       </div></details>
   </div>`;
