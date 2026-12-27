@@ -1451,11 +1451,11 @@ function bindRelated() {
 const obdEl = $("#obd"), clearDlg = $("#obd-clear");
 const OBD_DEMO = new URLSearchParams(location.search).get("obd") === "demo";
 const BLUEFY = "https://apps.apple.com/app/id1492822055";
-const obd = { elm: null, phase: "idle", steps: [], err: null, last: store.get("obdLast", null), titles: {} };
+const obd = { elm: null, phase: "idle", steps: [], err: null, report: "", last: store.get("obdLast", null), titles: {} };
 const OBD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M8 11h.01M12 11h.01M16 11h.01M10 14h.01M14 14h.01"/></svg>`;
 const BT_ICON = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>`;
 const OBD_MSG = {
-  noserial: "This reader didn't offer a Bluetooth LE serial connection. It may be a classic-Bluetooth reader, which a web page can't use.",
+  noserial: "The reader connected, but Jess Car didn't recognize its Bluetooth service. The reader report below lists what it offered.",
   connect: "Couldn't connect to the reader. Unplug it for a few seconds, plug it back in, and connect within a minute.",
   nocar: "The reader is on, but the car didn't answer. Turn the key to ON (or start the engine) and try again.",
   timeout: "The reader stopped answering. Unplug it for a few seconds, plug it back in, and try again.",
@@ -1472,11 +1472,14 @@ function renderObd() {
   let html = "";
   if (obd.phase === "connecting" || obd.phase === "reading" && !r) html = obdSteps();
   else if (!obd.elm) html = obdConnectCard(!!r);
-  if (obd.err) html = `<div class="card obd-err"><b>Couldn't read the car</b><p class="small" style="margin:4px 0 0">${esc(obd.err)}</p></div>` + html;
+  if (obd.err) html = `<div class="card obd-err"><b>Couldn't read the car</b><p class="small" style="margin:4px 0 0">${esc(obd.err)}</p>${obdReport()}</div>` + html;
   if (r) html += obdResults(r);
   obdEl.innerHTML = html;
   bindObd();
 }
+const obdReport = () => obd.report ? `<details class="item obd-help"><summary><b class="small">Reader report</b></summary><div class="body small">
+      <p class="muted" style="margin:0 0 8px">What the reader offered over Bluetooth and how it answered. It doesn't include your VIN.</p>
+      <pre class="obd-report">${esc(obd.report)}</pre><button type="button" class="btn-s" id="obd-copy-report">Copy report</button></div></details>` : "";
 const obdSupported = () => OBD_DEMO || OBD.supported();
 
 function obdUnsupported() {
@@ -1653,6 +1656,9 @@ function bindObd() {
   $("#obd-copy")?.addEventListener("click", (e) => {
     navigator.clipboard?.writeText(location.origin + location.pathname).then(() => { e.target.textContent = "Copied"; }, () => {});
   });
+  $("#obd-copy-report")?.addEventListener("click", (e) => {
+    navigator.clipboard?.writeText(obd.report).then(() => { e.target.textContent = "Copied"; }, () => {});
+  });
   $("#obd-reread")?.addEventListener("click", () => obdRead());
   $("#obd-disc")?.addEventListener("click", () => { obd.elm?.link.close(); obd.elm = null; renderObd(); });
   $("#obd-forget")?.addEventListener("click", () => { obd.last = null; store.set("obdLast", null); renderObd(); });
@@ -1668,7 +1674,7 @@ function bindObd() {
 }
 
 async function obdConnect(showAll) {
-  obd.err = null;
+  obd.err = null; obd.report = "";
   let link;
   try {
     if (OBD_DEMO) link = new OBD.DemoLink();
@@ -1681,6 +1687,7 @@ async function obdConnect(showAll) {
   } catch (e) {
     link?.close();
     obd.elm = null;
+    if (link?.log) obd.report = link.report;
     if (e.kind !== "cancelled") obd.err = OBD_MSG[e.kind] || e.message || "Something went wrong talking to the reader.";
   }
   obd.phase = "idle";
@@ -1689,7 +1696,7 @@ async function obdConnect(showAll) {
 
 async function obdRead(step) {
   if (!obd.elm) return;
-  obd.err = null;
+  obd.err = null; obd.report = "";
   obd.phase = "reading";
   if (!step) { obdEl.querySelector("#obd-reread")?.setAttribute("disabled", ""); }
   try {

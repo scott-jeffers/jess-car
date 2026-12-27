@@ -71,3 +71,42 @@ assert.equal(byAddr["7B0"].answered, true); assert.equal(byAddr["7B0"].noReport,
 assert.equal(byAddr["7D1"].answered, false);
 assert.equal(byAddr["7E1"].answered, true);
 console.log("module scan tests passed");
+
+// ---------- Bluetooth channel choice, with a fake GATT device ----------
+const { BleLink, ObdError } = await import("../js/obd.js");
+const id16 = (n) => `0000${n}-0000-1000-8000-00805f9b34fb`;
+class FakeChar extends EventTarget {
+  constructor(uuid, properties) { super(); this.uuid = uuid; this.properties = properties; }
+  async startNotifications() { this.on = true; }
+  async stopNotifications() { this.on = false; }
+  send(bytes) { if (!this.on) return; this.value = new DataView(Uint8Array.from(bytes).buffer); this.dispatchEvent(new Event("characteristicvaluechanged")); }
+  async writeValueWithResponse(b) { this.got?.(b); }
+  async writeValueWithoutResponse(b) { this.got?.(b); }
+}
+const fakeDevice = (name, services) => {
+  const d = new EventTarget();
+  d.name = name;
+  d.gatt = { connect: async () => ({ getPrimaryServices: async () => services.map(([uuid, chars]) => ({ uuid, getCharacteristics: async () => chars })),
+    getPrimaryService: async () => { throw new Error("none"); } }), disconnect() {} };
+  return d;
+};
+// An ELM327 behind the second write characteristic; the first one swallows everything.
+const nrx = new FakeChar(id16("ff01"), { notify: true }), dead = new FakeChar(id16("ff02"), { write: true }), live = new FakeChar(id16("ff03"), { writeWithoutResponse: true });
+const brain = new DemoLink();
+live.got = (b) => { const c = new TextDecoder().decode(b).trim(); setTimeout(() => nrx.send(new TextEncoder().encode(brain.answer(c) + "\r\r>")), 1); };
+const link = new BleLink(fakeDevice("FIXD", [[id16("ff00"), [nrx, dead, live]]]));
+const elm3 = await connect(link);
+assert.equal(link.tx, live);
+assert.equal(link.log, null); // recording stopped before the car is read
+assert.deepEqual((await readAll(elm3)).stored, ["P0171", "P0420"]);
+// A reader whose service the page can't see: clear error, and the report says so.
+const hidden = new BleLink(fakeDevice("FIXD", []));
+await assert.rejects(hidden.open(), (e) => e instanceof ObdError && e.kind === "noserial");
+assert.match(hidden.report, /Reader: FIXD\nNo services/);
+// A binary protocol shows as hex in the report.
+const brx = new FakeChar(id16("fff1"), { notify: true }), btx = new FakeChar(id16("fff2"), { write: true });
+const bin = new BleLink(fakeDevice("FIXD", [[id16("fff0"), [brx, btx]]]));
+await bin.open();
+brx.send([0xaa, 0x01, 0xff]);
+assert.match(bin.report, /< hex aa 01 ff/);
+console.log("bluetooth channel tests passed");
