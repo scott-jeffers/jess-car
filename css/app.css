@@ -505,6 +505,8 @@ ul.ups .body p { margin: 4px 0; }
 .obd-readers { margin: 6px 0 0; padding-left: 18px; }
 .obd-err { border-left: 4px solid var(--bad); }
 .obd-err b { color: var(--bad); }
+.obd-err summary b { color: inherit; }
+.obd-report { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; margin: 0 0 10px; font-size: 12px; }
 .obd-steps { list-style: none; padding: 0; margin: 0; }
 .obd-steps li { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line-soft); }
 .obd-steps li:first-child { border-top: 0; }

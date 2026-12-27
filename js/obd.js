@@ -14,7 +14,18 @@ export const SERVICES = [
   "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
   "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
 ];
-const NAME_PREFIXES = ["OBD", "Obd", "obd", "OBDII", "OBDLink", "OBDCheck", "Vgate", "VGATE", "vLinker", "V-LINK", "IOS-Vlink",
+// Serial services of common Bluetooth chips, for readers that don't publish theirs (e.g. FIXD). A web page can only
+// see services it asked for by ID, so a reader using something else connects but looks empty.
+const EXTRA_SERVICES = [
+  0xff00, 0xfee0, 0xfee7, 0xae30,
+  "49535343-fe7d-4ae5-8fa9-9fafd205e455", // Microchip / ISSC transparent UART
+  "00035b03-58e6-07dd-021a-08123a000300", // Microchip MLDP
+  "4880c12c-fdcb-4077-8920-a450d7f9b907", // Silicon Labs SPP
+  "2456e1b9-26e2-8f83-e744-f34f01e9d701", // u-blox serial port
+];
+const DEVICE_INFO = 0x180a;
+const VISIBLE = [...SERVICES, ...EXTRA_SERVICES, DEVICE_INFO];
+const NAME_PREFIXES = ["FIXD", "Fixd", "fixd", "OBD", "Obd", "obd", "OBDII", "OBDLink", "OBDCheck", "Vgate", "VGATE", "vLinker", "V-LINK", "IOS-Vlink",
   "Android-Vlink", "VEEPEAK", "Veepeak", "KONNWEI", "Konnwei", "ELM", "Elm", "iCar", "Viecar", "VIECAR", "BLE", "Carista", "THINKCAR"];
 
 export const supported = () => typeof navigator !== "undefined" && !!navigator.bluetooth?.requestDevice;
@@ -28,8 +39,8 @@ export class ObdError extends Error {
 // ---------- Bluetooth link ----------
 export async function pickReader(showAll = false) {
   const opts = showAll
-    ? { acceptAllDevices: true, optionalServices: SERVICES }
-    : { filters: [...SERVICES.map((s) => ({ services: [s] })), ...NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))], optionalServices: SERVICES };
+    ? { acceptAllDevices: true, optionalServices: VISIBLE }
+    : { filters: [...SERVICES.map((s) => ({ services: [s] })), ...NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))], optionalServices: VISIBLE };
   try { return await navigator.bluetooth.requestDevice(opts); }
   catch (e) {
     if (e.name === "NotFoundError") throw new ObdError("cancelled");
@@ -39,7 +50,7 @@ export async function pickReader(showAll = false) {
 }
 
 export class BleLink {
-  constructor(device) { this.device = device; this.onData = null; this.onClose = null; }
+  constructor(device) { this.device = device; this.onData = null; this.onClose = null; this.log = []; }
   get name() { return this.device.name || "OBD2 reader"; }
   async open() {
     const d = this.device;
@@ -50,25 +61,71 @@ export class BleLink {
     let services = [];
     try { services = await server.getPrimaryServices(); } catch {}
     if (!services.length) {
-      for (const s of SERVICES) { try { services.push(await server.getPrimaryService(s)); } catch {} }
+      for (const s of VISIBLE) { try { services.push(await server.getPrimaryService(s)); } catch {} }
     }
     // Prefer known serial services, then any service that has both a notify and a write characteristic.
-    const rank = (s) => { const i = SERVICES.findIndex((k) => uuid(k) === s.uuid); return i < 0 ? 99 : i; };
+    const rank = (s) => { const i = VISIBLE.findIndex((k) => uuid(k) === s.uuid); return i < 0 ? 99 : i; };
     services.sort((a, b) => rank(a) - rank(b));
+    const pairs = [];
+    if (!services.length) this.note("No services this page is allowed to see");
     for (const svc of services) {
+      this.note(`Service ${short(svc.uuid)}`);
       let chars = [];
-      try { chars = await svc.getCharacteristics(); } catch { continue; }
-      const rx = chars.find((c) => c.properties.notify || c.properties.indicate);
-      const tx = chars.find((c) => c.properties.writeWithoutResponse || c.properties.write);
-      if (rx && tx) { this.rx = rx; this.tx = tx; break; }
+      try { chars = await svc.getCharacteristics(); } catch (e) { this.note(`  can't list: ${e.message}`); continue; }
+      for (const c of chars) this.note(`  ${short(c.uuid)} ${PROPS.filter((p) => c.properties[p]).join(", ")}`);
+      if (svc.uuid === uuid(DEVICE_INFO)) { await this.readInfo(chars); continue; }
+      const rx = chars.filter((c) => c.properties.notify || c.properties.indicate);
+      const tx = chars.filter((c) => c.properties.writeWithoutResponse || c.properties.write);
+      for (const r of rx) for (const t of tx) pairs.push([r, t]);
     }
-    if (!this.rx) { try { d.gatt.disconnect(); } catch {} throw new ObdError("noserial"); }
-    const dec = new TextDecoder();
-    this.rx.addEventListener("characteristicvaluechanged", (e) => this.onData?.(dec.decode(e.target.value)));
-    try { await this.rx.startNotifications(); }
-    catch (e) { throw new ObdError("connect", e.message); }
+    if (!pairs.length) { try { d.gatt.disconnect(); } catch {} throw new ObdError("noserial"); }
+    // With one possible channel just use it. With several, keep the first that answers a harmless "who are you".
+    let err = null, ok = null;
+    for (const pair of pairs) {
+      try {
+        await this.listen(...pair);
+        ok ||= pair;
+        if (pairs.length === 1 || await this.answers()) { this.onData = null; return; }
+      } catch (e) { err = e; this.note(`  ${short(pair[0].uuid)} / ${short(pair[1].uuid)}: ${e.message}`); }
+    }
+    this.onData = null;
+    if (!ok) throw new ObdError("connect", err?.message);
+    await this.listen(...ok);
   }
+  // Receive on one characteristic, send on another.
+  async listen(rx, tx) {
+    if (this.rx !== rx) {
+      if (this.rx) { this.rx.removeEventListener("characteristicvaluechanged", this.onValue); await this.rx.stopNotifications().catch(() => {}); }
+      const dec = new TextDecoder();
+      this.rx = rx;
+      this.onValue = (e) => { this.note(`< ${show(e.target.value)}`); this.onData?.(dec.decode(e.target.value)); };
+      rx.addEventListener("characteristicvaluechanged", this.onValue);
+      try { await rx.startNotifications(); }
+      catch (e) { rx.removeEventListener("characteristicvaluechanged", this.onValue); this.rx = null; throw e; }
+    }
+    this.tx = tx;
+    this.note(`Using ${short(rx.uuid)} to receive, ${short(tx.uuid)} to send`);
+  }
+  // True when the current channel replies to ATI with an ELM327 prompt.
+  answers(timeout = 2000) {
+    return new Promise((ok, no) => {
+      let got = "";
+      const t = setTimeout(() => ok(false), timeout);
+      this.onData = (s) => { got += s; if (got.includes(">")) { clearTimeout(t); ok(true); } };
+      this.write("ATI\r").catch((e) => { clearTimeout(t); no(e); });
+    });
+  }
+  async readInfo(chars) {
+    for (const [id, label] of [[0x2a29, "Maker"], [0x2a24, "Model"], [0x2a26, "Firmware"]]) {
+      const c = chars.find((x) => x.uuid === uuid(id) && x.properties.read);
+      if (c) try { this.note(`  ${label}: ${new TextDecoder().decode(await c.readValue()).replace(/\0/g, "")}`); } catch {}
+    }
+  }
+  // What the reader offered and said while connecting. Stops before the car is read, so it never holds the VIN.
+  note(line) { if (this.log && this.log.length < 150) this.log.push(line); }
+  get report() { return [`Reader: ${this.name}`, ...(this.log || [])].join("\n"); }
   async write(text) {
+    this.note(`> ${text.trim()}`);
     const bytes = new TextEncoder().encode(text);
     const noResp = this.tx.properties.writeWithoutResponse && !this.tx.properties.write;
     for (let i = 0; i < bytes.length; i += 20) {
@@ -81,6 +138,14 @@ export class BleLink {
   close() { try { this.device.gatt.disconnect(); } catch {} }
 }
 const uuid = (k) => (typeof k === "number" ? `0000${k.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : k);
+const short = (u) => u.replace(/^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/, "$1");
+const PROPS = ["read", "write", "writeWithoutResponse", "notify", "indicate"];
+// Text as text, anything else as hex, so a reader with its own binary protocol shows up as such.
+function show(v) {
+  const b = [...new Uint8Array(v.buffer, v.byteOffset, v.byteLength)];
+  return b.every((x) => x === 0 || x === 10 || x === 13 || (x > 31 && x < 127)) ? JSON.stringify(String.fromCharCode(...b))
+    : "hex " + b.map((x) => x.toString(16).padStart(2, "0")).join(" ");
+}
 
 // ---------- ELM327 command channel ----------
 const ERRORS = /^(NO DATA|UNABLE TO CONNECT|CAN ERROR|BUS ERROR|BUS BUSY|DATA ERROR|FB ERROR|STOPPED|BUFFER FULL|ERROR|\?|ACT ALERT|LV RESET|LP ALERT)/;
@@ -228,6 +293,7 @@ export async function connect(link, onStep = () => {}) {
   elm.can = /^[6-9ABC]$/.test(dpn);
   elm.can11 = /^[68]$/.test(dpn);
   elm.info = { reader: link.name, version: ver, volts: volts ? +volts : null, protocol: dp };
+  link.log = null; // connected: stop recording before the car's data is read
   onStep("car", dp || "Connected");
   return elm;
 }
