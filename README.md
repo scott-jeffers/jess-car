@@ -100,4 +100,10 @@ tools/build_dtc.py    builds data/dtc from OBDex
 tools/build_ymm.py    builds data/ymm from NHTSA (rerun yearly)
 ```
 
+## License
+
+Copyright (C) 2026 Scott Jeffers. Jess Car's own code is licensed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only): see [`LICENSE`](LICENSE). Anyone who shares a changed version, or runs one as a website, has to offer its source code under the same license.
+
+Third-party files keep their own licenses: `vendor/` (MIT, Apache-2.0), `fonts/` (SIL Open Font License), `data/oem/` (MIT) and `data/dtc/` (CC0). Government and other source data is listed under Data above.
+
 Not affiliated with NHTSA. Always verify against OEM service information.
