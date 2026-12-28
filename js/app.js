@@ -7,8 +7,6 @@ import { fixNotesFor } from "./fixnotes.js";
 import { matchBulletins, matchComplaints, forumSearchUrl } from "./causes.js";
 import { scanVin, scanSupported, preloadScanner } from "./scan.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
-// Phones in a Safari tab scroll <body>, not the document (see app.css), so Safari keeps its toolbar up.
-const scroller = () => (getComputedStyle(document.body).overflowY === "auto" ? document.body : window);
 
 // Data: NHTSA vPIC (VIN decode), NHTSA recalls + complaints APIs, OBDex DTC dataset (CC0).
 
@@ -68,7 +66,7 @@ function showTab(name) {
   });
   document.body.dataset.tab = name;
   if (name === "garage") renderGarage();
-  scroller().scrollTo(0, 0);
+  window.scrollTo(0, 0);
 }
 document.querySelectorAll(".tabbar button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -82,7 +80,7 @@ const out = $("#vehicle-out");
 $("#new-lookup").addEventListener("click", () => {
   if (document.body.dataset.tab !== "vehicle") showTab("vehicle");
   document.body.classList.add("vin-open");
-  scroller().scrollTo(0, 0);
+  window.scrollTo(0, 0);
   const vin = $("#vin");
   vin.focus();
   vin.select();
@@ -348,7 +346,7 @@ function toggleSection(card, open) {
 }
 function openSection(id) {
   const smooth = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  if (id === "overview") { scroller().scrollTo({ top: 0, behavior: smooth }); return; }
+  if (id === "overview") { window.scrollTo({ top: 0, behavior: smooth }); return; }
   const el = $("#" + id);
   if (!el) return;
   if (el.classList.contains("collapsed")) toggleSection(el, true);
@@ -1516,7 +1514,7 @@ async function fillCarCauses() {
 
 function bindRelated() {
   dtcOut.querySelectorAll(".rel").forEach((b) => b.addEventListener("click", () => {
-    dtcInput.value = b.dataset.code; searchDtc(b.dataset.code); scroller().scrollTo(0, 0);
+    dtcInput.value = b.dataset.code; searchDtc(b.dataset.code); window.scrollTo(0, 0);
   }));
 }
 
@@ -1878,17 +1876,16 @@ function renderHome() {
 // ---------- startup ----------
 (function init() {
   // Sticky section strip sits exactly under the header, whatever its height (notch, font size).
-  // Bottom tab bar on phones (Safari tab and Home Screen app).
+  // Bottom tab bar in the Home Screen app on a phone. (In a phone browser the tabs sit under the
+  // header instead, so none of this applies there.)
   // - While a text field has focus the bar hides (it would sit on the keyboard). After the field
   //   loses focus it stays hidden until the keyboard has finished closing, so it never chases it.
-  // - Safari tab: nothing more. The bar is a plain fixed bar riding on Safari's toolbar; moving it
-  //   from script fights the toolbar's collapse/expand animation and makes it jitter.
-  // - Home Screen app only: iOS sometimes lays fixed elements out against a too-short viewport
-  //   mid-scroll or after the keyboard closes, leaving the bar floating above the bottom edge.
-  //   Measure where the bar really ends and move it back down by the difference (never more than
-  //   MAX_LIFT, so a keyboard-sized change is left alone). Same fix as yugeweather #102.
+  // - iOS sometimes lays fixed elements out against a too-short viewport mid-scroll or after the
+  //   keyboard closes, leaving the bar floating above the bottom edge. Measure where the bar really
+  //   ends and move it back down by the difference (never more than MAX_LIFT, so a keyboard-sized
+  //   change is left alone). Same fix as yugeweather #102.
   const vv = window.visualViewport, bar = $(".tabbar");
-  const phone = matchMedia("(max-width: 959px)"), standalone = matchMedia("(display-mode: standalone)");
+  const phone = matchMedia("(max-width: 959px) and (display-mode: standalone)");
   const MAX_LIFT = 120;
   if (bar) {
     let settle = 0, raf = 0, hideUntil = 0, lift = 0;
@@ -1907,7 +1904,6 @@ function renderHome() {
       if (!phone.matches) { setLift(0); bar.classList.remove("kb"); return; }
       if (typing() || Date.now() < hideUntil) { bar.classList.add("kb"); setLift(0); return; }
       bar.classList.remove("kb");
-      if (!standalone.matches && navigator.standalone !== true) { setLift(0); return; }
       const want = Math.round(innerHeight - (bar.getBoundingClientRect().bottom - lift));
       setLift(want > 0 && want <= MAX_LIFT ? want : 0);
     };
@@ -1920,7 +1916,6 @@ function renderHome() {
     document.addEventListener("focusin", () => { if (typing()) { cancelAnimationFrame(raf); apply(); } });
     document.addEventListener("focusout", () => { hideUntil = Date.now() + 500; clearTimeout(settle); settle = setTimeout(schedule, 550); });
     phone.addEventListener?.("change", schedule);
-    standalone.addEventListener?.("change", schedule);
     apply();
   }
   // (0 when the header isn't pinned, e.g. landscape phones)
