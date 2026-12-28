@@ -1596,6 +1596,13 @@ function codeRows(list, note = () => "") {
   return `<ul class="list">${list.map((c) => `<li class="obd-code"><b class="code-title">${esc(c)}</b><div class="t">${esc(obd.titles[c] || (isMfrRange(c) ? "Manufacturer-specific code" : "Trouble code"))}${note(c) ? `<small>${note(c)}</small>` : ""}</div><button type="button" class="link small obd-look" data-code="${esc(c)}">Look up ›</button></li>`).join("")}</ul>`;
 }
 
+// "Codes cleared" stays on the card, and says which of them have come back.
+function obdClearedLine(r) {
+  const c = r.cleared;
+  if (!c) return "";
+  const back = c.codes.filter((x) => r.stored.includes(x) || r.pending.includes(x));
+  return `<p class="small obd-cleared"><span class="tag good">Codes cleared</span> ${esc(when(c.t))}${c.codes.length ? ` · was ${esc(c.codes.join(", "))}` : ""}${back.length ? `. <b>${esc(back.join(", "))} came back</b>, so the fault is probably still there` : ""}.</p>`;
+}
 function obdResults(r) {
   const live = !!obd.elm;
   const all = [...new Set([...r.stored, ...r.pending, ...r.permanent])];
@@ -1623,6 +1630,7 @@ function obdResults(r) {
       <h2 style="margin-bottom:2px">${esc(carName(r))}</h2>
       ${r.vin ? `<div class="vin-mono">VIN ${esc(r.vin)} · read from car${!r.car ? "" : ` · <button type="button" class="link small" id="obd-open" style="min-height:0;padding:0">Open car</button>`}</div>` : ""}
       ${mil}
+      ${obdClearedLine(r)}
       ${grp("Stored", "confirmed, turned the light on", r.stored, (c) => (ff && ff.code === c ? "Freeze frame saved" : ""))}
       ${grp("Pending", "seen once, not confirmed", r.pending, () => "Sets for real if it happens again next drive")}
       ${grp("Permanent", "can't be cleared by a reader", r.permanent, () => "Clears itself once the car re-tests and passes")}
@@ -1715,11 +1723,19 @@ function obdSaveNote(r) {
   const v = obdNotesCar(r);
   if (!v) return false;
   const l = notesFor(v);
-  l.unshift({ t: Date.now(), text: obdNoteText(r), miles: "" });
+  const n = { t: Date.now(), text: obdNoteText(r), miles: "" };
+  l.unshift(n);
   saveNotes(v, l);
   if (!isSaved(v)) toggleSave(v);
   if (curVehicle && vKey(curVehicle) === vKey(v) && $("#notes")) renderNotes(curVehicle);
-  return true;
+  return n.t;
+}
+function obdNoteCleared(r, noteT, t) {
+  const v = obdNotesCar(r), l = v ? notesFor(v) : [], n = l.find((x) => x.t === noteT);
+  if (!n) return;
+  n.text += `\nCodes cleared ${when(t)}.`;
+  saveNotes(v, l);
+  if (curVehicle && vKey(curVehicle) === vKey(v) && $("#notes")) renderNotes(curVehicle);
 }
 
 function bindObd() {
@@ -1766,7 +1782,7 @@ async function obdConnect(showAll) {
   renderObd();
 }
 
-async function obdRead(step) {
+async function obdRead(step, sameCar) {
   if (!obd.elm) return;
   obd.err = null; obd.report = "";
   obd.phase = "reading";
@@ -1780,6 +1796,7 @@ async function obdRead(step) {
         .catch(() => null);
       if (r.car) setCodeVehicle(r.car);
     }
+    if (obd.last?.cleared && (sameCar || r.vin && r.vin === obd.last.vin)) r.cleared = obd.last.cleared;
     await obdTitles(r);
     obd.last = r;
     store.set("obdLast", r);
@@ -1821,22 +1838,32 @@ function openClear() {
     <div class="obd-btns two"><button value="cancel" class="btn-s">Cancel</button><button type="button" id="obd-clear-go" class="btn-s obd-danger fill">Clear codes</button></div>
   </form>`;
   clearDlg.showModal();
+  let noteT = 0; // saved once, however many tries it takes
   $("#obd-clear-go").addEventListener("click", async (e) => {
     const msg = $("#obd-clear-msg"), btn = e.target;
     msg.hidden = true;
     if (!obd.elm) { msg.textContent = "The reader disconnected. Connect again first."; msg.hidden = false; return; }
     btn.disabled = true; btn.textContent = "Clearing…";
+    const stop = (text) => { msg.textContent = text; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes"; };
     try {
       const rpm = await OBD.engineRpm(obd.elm);
-      if (rpm && rpm > 300) { msg.textContent = "The engine is running. Turn it off, leave the key ON, then try again."; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes"; return; }
-      if ($("#obd-keep")?.checked) obdSaveNote(r);
-      const ok = await OBD.clearCodes(obd.elm);
-      if (!ok) { msg.textContent = "The car didn't accept the clear command. Engine off, key ON, then try again."; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes"; return; }
+      if (rpm && rpm > 300) return stop("The engine is running. Turn it off, leave the key ON, then try again.");
+      if (!noteT && $("#obd-keep")?.checked) noteT = obdSaveNote(r) || 0;
+      const { cleared, refused, state } = await OBD.clearCodes(obd.elm);
+      if (cleared === null) return stop("The clear was sent, but the car stopped answering, so I can't tell if it worked. Check the key is ON, close this and tap Re-read.");
+      if (!cleared) {
+        const left = [...new Set([...state.stored, ...state.pending])];
+        return stop(`${refused === null ? "The car didn't clear" : "The car refused to clear"}: ${left.length ? `${left.join(", ")} ${left.length > 1 ? "are" : "is"} still there` : "the light is still on"}. Turn the engine off, leave the key ON, then try again.`);
+      }
+      // Save the result before the full re-read, so it isn't lost if the reader drops out.
+      const t = Date.now();
+      obd.last = { ...r, ...(state || { mil: false, stored: [], pending: [] }), t, freeze: null, cleared: { t, codes } };
+      store.set("obdLast", obd.last);
+      if (noteT) obdNoteCleared(r, noteT, t);
       clearDlg.close();
-      await obdRead();
-    } catch (err) {
-      msg.textContent = OBD_MSG[err.kind] || err.message; msg.hidden = false; btn.disabled = false; btn.textContent = "Clear codes";
-    }
+      renderObd();
+      await obdRead(undefined, true);
+    } catch (err) { stop(OBD_MSG[err.kind] || err.message); }
   });
 }
 clearDlg?.addEventListener("click", (e) => { if (e.target === clearDlg) clearDlg.close(); });
