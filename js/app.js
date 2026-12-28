@@ -1527,6 +1527,7 @@ const OBD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v8
 const BT_ICON = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>`;
 const OBD_MSG = {
   noserial: "The reader connected, but Jess Car didn't recognize its Bluetooth service. The reader report below lists what it offered.",
+  picker: "This browser didn't open the Bluetooth device list. Check that Bluetooth is on and that this browser is allowed to use it (on iPhone: Settings, then the browser's name, then Bluetooth), then try again.",
   connect: "Couldn't connect to the reader. Unplug it for a few seconds, plug it back in, and connect within a minute.",
   nocar: "The reader is on, but the car didn't answer. Turn the key to ON (or start the engine) and try again.",
   timeout: "The reader stopped answering. Unplug it for a few seconds, plug it back in, and try again.",
@@ -1758,8 +1759,8 @@ async function obdConnect(showAll) {
   } catch (e) {
     link?.close();
     obd.elm = null;
-    if (link?.log) obd.report = link.report;
-    if (e.kind !== "cancelled") obd.err = OBD_MSG[e.kind] || e.message || "Something went wrong talking to the reader.";
+    obd.report = e?.report || (link?.log ? link.report : "");
+    if (e?.kind !== "cancelled") obd.err = OBD_MSG[e?.kind] || e?.message || "Something went wrong talking to the reader.";
   }
   obd.phase = "idle";
   renderObd();
