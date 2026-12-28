@@ -354,9 +354,32 @@ export async function engineRpm(elm) {
   return d && d.length >= 2 ? (d[0] * 256 + d[1]) / 4 : null;
 }
 
-export async function clearCodes(elm) {
-  const r = await q(elm, "04", 8000);
-  return r.some((b) => b[0] === 0x44);
+// Stored and pending codes and the light, or null when the car didn't really answer (so silence never looks like "no codes").
+export async function codeState(elm) {
+  const st = parseStatus(pidData(await q(elm, "0101"), 0x01));
+  const m = await q(elm, "03", 6000);
+  if (!st || !m.some((b) => b[0] === 0x43)) return null;
+  return { mil: st.mil, stored: parseDtcs(m, 0x43, elm.can), pending: parseDtcs(await q(elm, "07", 6000), 0x47, elm.can) };
+}
+
+// Clear, then ask the car what is left. An engine computer can take a second or more to erase, longer than the reader
+// normally listens, so a missing "done" (44) isn't a refusal: what the car reports afterwards decides.
+// cleared: true / false, or null when the car couldn't be checked. refused: the car's reason code, if it gave one.
+export async function clearCodes(elm, wait = 1500) {
+  const set = async (...cs) => { for (const c of cs) await elm.cmd(c).catch((e) => { if (e.kind === "lost") throw e; }); };
+  let r;
+  try { await set("ATAT0", "ATSTFF"); r = await q(elm, "04", 10000); }
+  finally { await set("ATST32", "ATAT1").catch(() => {}); }
+  const accepted = r.some((b) => b[0] === 0x44);
+  const refused = accepted ? null : r.find((b) => b[0] === 0x7f && b[1] === 0x04 && b[2] !== 0x78)?.[2] ?? null;
+  let state = null;
+  for (let i = 0; i < 3; i++) {
+    await new Promise((ok) => setTimeout(ok, wait));
+    state = await codeState(elm) || state;
+    if (state && (accepted || !state.stored.length && !state.pending.length && !state.mil)) break;
+  }
+  const empty = state && !state.stored.length && !state.pending.length && !state.mil;
+  return { cleared: accepted || empty ? true : state ? false : null, refused, state };
 }
 
 // ---------- other modules (ABS, airbag, body, transmission): read-only ----------

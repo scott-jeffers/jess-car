@@ -50,7 +50,7 @@ assert.equal(r.milMiles, 312); assert.equal(r.clearedMiles, 1284); assert.equal(
 assert.equal(r.freeze.code, "P0171");
 assert.equal(r.freeze.rows.find((x) => x.pid === 0x07).v, "+18.0");
 assert.equal(r.freeze.rows.find((x) => x.pid === 0x0d).v, 42);
-assert.equal(await clearCodes(elm), true);
+assert.equal((await clearCodes(elm, 1)).cleared, true);
 const r2 = await readAll(elm);
 assert.deepEqual(r2.stored, []); assert.equal(r2.mil, false); assert.equal(r2.freeze, null);
 console.log("obd tests passed");
@@ -136,3 +136,17 @@ const urx = new FakeChar("FFF1", { notify: true }), utx = new FakeChar("FFF2", {
 const up = new BleLink(fakeDevice("FIXD", [["180A", []], ["FFF0", [urx, utx]]]));
 await up.open(); assert.equal(up.rx, urx); assert.match(up.report, /Service fff0/);
 console.log("device list tests passed");
+
+// ---------- clearing: judged by what the car reports afterwards ----------
+const clearWith = async (reply, erases, after) => {
+  const l = new DemoLink(), e = await connect(l), real = l.answer.bind(l);
+  let sent = false;
+  l.answer = (c) => { if (c === "04") { sent = true; l.cleared = erases; return reply; } return (sent && after?.(c)) || real(c); };
+  return clearCodes(e, 1);
+};
+assert.equal((await clearWith("NO DATA", true)).cleared, true); // erased, but its "done" came too late
+assert.equal((await clearWith("7F 04 78", true)).cleared, true); // "working on it"
+const no = await clearWith("7F 04 22", false);
+assert.equal(no.cleared, false); assert.equal(no.refused, 0x22); assert.deepEqual(no.state.stored, ["P0171", "P0420"]);
+assert.equal((await clearWith("NO DATA", true, (c) => (/^0/.test(c) ? "NO DATA" : null))).cleared, null); // silence is not "no codes"
+console.log("clear tests passed");
