@@ -1,6 +1,6 @@
 // Offline support: app shell is cached; trouble-code files are cached as they're used;
 // NHTSA API calls go network-first with a cached fallback.
-const VERSION = "jc-v35";
+const VERSION = "jc-v36";
 const API_CACHE = "jc-api";
 const SHELL = [
   "./",
@@ -21,6 +21,7 @@ const SHELL = [
   "js/obd.js",
   "js/parts.js",
   "js/scan.js",
+  "js/terms.js",
   "js/vin.js",
   "manifest.webmanifest",
   "icons/icon.svg",
