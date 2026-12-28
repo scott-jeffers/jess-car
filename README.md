@@ -23,6 +23,7 @@ A free, mobile-first web app for mechanics. Enter a VIN, scan the VIN barcode on
 - **Most-mentioned problems**: parts and symptoms counted from the owner complaint text (e.g. head gasket, sunroof, transmission). Tap one to read those complaints
 - **Owner complaints**: grouped by system, with crash/fire counts and a **same-configuration VIN** filter (matches VIN positions 1–8 and 10–11)
 - **Trouble codes**: about 9,500 generic OBD-II codes, each with its likely causes, symptoms, difficulty and labor hours, plus manufacturer-specific meanings (P1xxx etc.) for 16 make groups. The make is set automatically from the looked-up vehicle. Look up several codes at once or search by keyword
+- **This code on this car**: with a vehicle looked up (or read from the car), each code card lists the car's own NHTSA bulletins and owner complaints that name the code, the parts those complaints mention, and a forum search link. Forum pages are only linked, never fetched or copied (`js/causes.js`, tests: `node tools/test_causes.mjs`)
 - **Read codes from the car**: connect a Bluetooth LE OBD2 reader (ELM327 commands, e.g. Veepeak OBDCheck BLE, OBDLink CX, Vgate iCar Pro BLE) from the Codes tab. Reads the check engine light, stored / pending / permanent codes, readiness monitors, freeze frame and the VIN, and can clear engine codes after a warning. "Other modules" scans ABS, airbag, body, steering and transmission computers read-only (UDS 0x19, KWP 0x18 fallback) at make-specific CAN addresses in `js/obd.js`; modules that don't answer are listed as such. Uses Web Bluetooth, so it works in Chrome / Edge (Android, Windows, Mac) and the Bluefy browser on iPhone, not Safari. If a reader connects but can't be used, the error card has a copyable reader report (its Bluetooth services and first replies). Try it without a reader at `?obd=demo`. Parser tests: `node tools/test_obd.mjs`
 - **VIN barcode scanner**: "Scan VIN barcode" under the VIN field opens the rear camera and reads the barcode on the driver's door jamb sticker (Code 39, Code 128, Data Matrix or QR). Android Chrome uses its built-in BarcodeDetector; iPhone Safari and other browsers use ZXing-C++ as WebAssembly, self-hosted in `vendor/zxing/` (MIT / Apache-2.0) and loaded only on the first scan. A read counts only when the VIN's check digit validates; VINs without one (many European and Asian cars) need two matching reads. Typing stays the fallback. Tests: `node tools/test_vin.mjs`
 - **Garage and notes**: save vehicles and log fixes. Everything stays on the device (localStorage)
@@ -84,6 +85,7 @@ index.html            app shell
 css/app.css           styles (mobile-first, safe-area aware, dark mode)
 js/app.js             all app logic (vanilla JS module, no dependencies)
 js/engines.js         engine family / OEM engine-code rules
+js/causes.js          bulletins / complaints that name a trouble code
 js/maintenance.js     oil schedules (OEM vs expert) and preventive upgrade rules
 sw.js                 service worker (offline shell, cached code lookups)
 data/oem/             make-specific code meanings, split by prefix

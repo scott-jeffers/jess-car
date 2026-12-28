@@ -3,6 +3,7 @@ import { engineInfo } from "./engines.js";
 import { maintenancePlan, PRIORITY } from "./maintenance.js";
 import * as OBD from "./obd.js";
 import { vinCheckDigitOk } from "./vin.js";
+import { matchBulletins, matchComplaints, forumSearchUrl } from "./causes.js";
 import { scanVin, scanSupported, preloadScanner } from "./scan.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
 // Phones in a Safari tab scroll <body>, not the document (see app.css), so Safari keeps its toolbar up.
@@ -893,13 +894,15 @@ function renderInvestigations(nv) {
   }).join("")}</ul>`;
 }
 
+const tsbUrl = (v, model) => `${NHTSA}/vehicles/byYmmt?modelYear=${v.year}&make=${encodeURIComponent(v.make)}&model=${encodeURIComponent(model)}&productDetail=all&data=manufacturercommunications&max=1`;
+const clip = (s, n) => { s = String(s || ""); return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s; };
 async function loadTsbs(v, nv) {
   const el = $("#tsbs");
   const total = Math.max(0, ...(nv?.vehicles || []).map((x) => x.manufacturerCommunicationsCount || 0));
   setCount("tsbs", nv ? total : "–");
   if (!nv || !total) { el.innerHTML = `<h2>Service bulletins (TSBs)</h2><p class="small muted">No manufacturer communications on file with NHTSA.</p>`; return; }
   el.innerHTML = `<h2>Service bulletins (TSBs)</h2><div class="loading">Loading ${total} bulletins…</div>`;
-  const url = `${NHTSA}/vehicles/byYmmt?modelYear=${v.year}&make=${encodeURIComponent(v.make)}&model=${encodeURIComponent(nv.model)}&productDetail=all&data=manufacturercommunications&max=1`;
+  const url = tsbUrl(v, nv.model);
   let list;
   try { list = (await getJSON(url)).results?.[0]?.safetyIssues?.manufacturerCommunications || []; }
   catch (e) { el.innerHTML = `<h2>Service bulletins (TSBs)</h2><p class="error">Couldn't load bulletins (${esc(e.message)}).</p>`; return; }
@@ -916,7 +919,7 @@ async function loadTsbs(v, nv) {
     $("#t-count").textContent = `${rows.length} of ${list.length}`;
     $("#t-list").innerHTML = rows.slice(0, shown).map((m) => {
       const s = String(m.summary || m.subject || "");
-      const head = s.length > 150 ? s.slice(0, 150).replace(/\s+\S*$/, "") + "…" : s;
+      const head = clip(s, 150);
       return `<li><details class="item tsb" data-id="${esc(m.nhtsaIdNumber)}"><summary>
         <b class="small" style="font-weight:600">${esc(head)}</b>
         <div class="small muted"><span class="mono">${esc(m.manufacturerCommunicationNumber || "")}</span> · ${esc(niceDate(m.communicationDate))}${m.components?.[0] ? ` · ${esc(title(m.components[0].name))}` : ""}</div>
@@ -1363,11 +1366,16 @@ function makeGroup(make) {
 }
 makeSel.innerHTML = `<option value="">Any make</option>` + Object.entries(GROUP_NAMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
 makeSel.value = store.get("dtcGroup", "");
+// The car codes are being looked up for: the last one opened or read. Picking a different make by hand turns it off.
+let codeCar = store.get("codeCar", null);
+const activeCodeCar = () => (codeCar && makeGroup(codeCar.make) === makeSel.value ? codeCar : null);
 makeSel.addEventListener("change", () => { store.set("dtcGroup", makeSel.value); if (dtcInput.value.trim()) searchDtc(dtcInput.value); });
 function setCodeVehicle(v) {
   const g = makeGroup(v.make);
   makeSel.value = g;
   store.set("dtcGroup", g);
+  codeCar = v.year && v.model ? { year: v.year, make: v.make, model: v.model, series: v.series || "", trim: v.trim || "", litres: v.litres || v.raw?.DisplacementL || "" } : null;
+  store.set("codeCar", codeCar);
 }
 
 $("#dtc-form").addEventListener("submit", (e) => { e.preventDefault(); dtcInput.blur(); searchDtc(dtcInput.value); });
@@ -1382,6 +1390,7 @@ async function searchDtc(q) {
     const recs = await Promise.all(codes.map((c) => Promise.all([loadCode(c), loadOem(c)])));
     dtcOut.innerHTML = codes.map((c, i) => codeCard(c, recs[i][0], recs[i][1], makeSel.value)).join("");
     bindRelated();
+    fillCarCauses();
     return;
   }
   // keyword search over titles
@@ -1435,12 +1444,68 @@ function codeCard(code, r, oem, group) {
 
   return `<div class="card">
     <div class="code-title">${esc(code)}</div>
+    <div class="car-causes" data-code="${esc(code)}"></div>
     ${mfrBox}
     ${generic}
     ${othersBox}
     ${mine || others.length ? `<p class="small muted" style="margin:10px 0 0">Make-specific meanings are community-sourced — confirm in OEM service info.</p>` : ""}
   </div>`;
 }
+// ---------- this code on this car: NHTSA bulletins and complaints that name it, plus a forum search ----------
+const carNames = (v) => [...new Set([store.get("model:" + vKey(v), null), ...candidateNames(v), ...fallbackNames(v)].filter(Boolean))];
+async function carBulletins(v) {
+  for (const n of carNames(v)) {
+    const url = tsbUrl(v, n);
+    const d = await getJSON(url).catch((e) => { if (e.status === 400 || e.status === 404) return null; throw e; });
+    const l = d?.results?.[0]?.safetyIssues?.manufacturerCommunications;
+    if (l?.length) return l;
+  }
+  return [];
+}
+async function carComplaints(v) {
+  for (const n of carNames(v)) { const l = await nhtsaList(`${NHTSA}/complaints/complaintsByVehicle?${safetyQ(v, n)}`); if (l.length) return l; }
+  return [];
+}
+// One engine fault often switches these off too, so they say nothing about the cause of a P code.
+const DRIVER_AIDS = /cruise|emergency braking|lane keep|parking brake|camera|infotainment|cluster|ABS|steering/i;
+const ccMore = (html, n) => (n > 0 ? `<details class="item cc-more"><summary><b class="small">${n} more</b></summary><div class="body"><ul class="list">${html}</ul></div></details>` : "");
+
+async function fillCarCauses() {
+  const boxes = [...dtcOut.querySelectorAll(".car-causes")];
+  const car = activeCodeCar();
+  const forum = (code) => `<a class="btn-s cc-forum" href="${esc(forumSearchUrl(car, code))}" target="_blank" rel="noopener">Search forums for ${esc(code)}${car ? " on this car" : ""}</a>`;
+  if (!car) {
+    for (const b of boxes) b.innerHTML = `<p class="small muted">Look up the car first and this shows its own bulletins and owner complaints for ${esc(b.dataset.code)}.</p>${forum(b.dataset.code)}`;
+    return;
+  }
+  const head = `<div class="lbl">On this car · ${esc(vName(car))}${+car.litres ? ` ${(+car.litres).toFixed(1)}L` : ""}</div>`;
+  for (const b of boxes) { b.classList.add("on"); b.innerHTML = `${head}<div class="loading" role="status">Checking its bulletins and complaints…</div>${forum(b.dataset.code)}`; }
+  const [bul, com] = await Promise.all([carBulletins(car), carComplaints(car)].map((p) => p.catch(() => null)));
+  for (const b of boxes) {
+    if (!b.isConnected) continue; // a newer search replaced it
+    const code = b.dataset.code;
+    const tsbs = matchBulletins(bul, code), cs = matchComplaints(com, code);
+    const tsbLi = (m) => `<li><details class="item tsb" data-id="${esc(m.nhtsaIdNumber)}"><summary><b class="small">${esc(clip(m.summary || m.subject, 200))}</b>
+        <div class="small muted"><span class="mono">${esc(m.manufacturerCommunicationNumber || "")}</span> · ${esc(niceDate(m.communicationDate))}</div></summary>
+        <div class="body"><p style="white-space:pre-wrap">${esc(m.summary || m.subject)}</p><div class="docs small muted">Loading documents…</div></div></details></li>`;
+    const comLi = (c) => `<li><details class="item"><summary><span class="small">${esc(clip(c.summary, 130))}</span>
+        <div class="small muted">${esc(niceDate(c.dateComplaintFiled))}</div></summary><div class="body"><p style="white-space:pre-wrap">${esc(c.summary)}</p></div></details></li>`;
+    const parts = cs.length >= 3 ? minedParts(cs).filter(([k]) => k !== "Check engine light" && !(code[0] === "P" && DRIVER_AIDS.test(k))).slice(0, 5) : [];
+    const failed = [!bul && "bulletins", !com && "complaints"].filter(Boolean);
+    const none = [bul && !tsbs.length && "bulletin", com && !cs.length && "owner complaint"].filter(Boolean);
+    b.innerHTML = `${head}
+      ${tsbs.length ? `<h3>Maker bulletins that name ${esc(code)}</h3><ul class="list">${tsbs.slice(0, 3).map(tsbLi).join("")}</ul>${ccMore(tsbs.slice(3).map(tsbLi).join(""), tsbs.length - 3)}
+        <p class="small muted">Open the PDF to check that it covers this engine.</p>` : ""}
+      ${cs.length ? `<h3>Owner complaints that name ${esc(code)}</h3><p class="small">${cs.length} of ${com.length} filed for this car.${parts.length ? ` They also mention: ${parts.map(([k, , n]) => `${esc(k.toLowerCase())} (${n})`).join(", ")}.` : ""}</p>
+        <ul class="list">${cs.slice(0, 2).map(comLi).join("")}</ul>${ccMore(cs.slice(2, 22).map(comLi).join(""), Math.min(cs.length, 22) - 2)}` : ""}
+      ${none.length ? `<p class="small muted">No ${none.join(" or ")} on file for this car names ${esc(code)}.</p>` : ""}
+      ${failed.length ? `<p class="small error">Couldn't load this car's ${failed.join(" or ")} from NHTSA. <button type="button" class="link small cc-retry">Try again</button></p>` : ""}
+      ${forum(code)}`;
+    b.querySelectorAll("details.tsb").forEach((d) => d.addEventListener("toggle", () => d.open && loadDocs(d), { once: true }));
+    b.querySelector(".cc-retry")?.addEventListener("click", fillCarCauses);
+  }
+}
+
 function bindRelated() {
   dtcOut.querySelectorAll(".rel").forEach((b) => b.addEventListener("click", () => {
     dtcInput.value = b.dataset.code; searchDtc(b.dataset.code); scroller().scrollTo(0, 0);
@@ -1668,7 +1733,7 @@ function bindObd() {
   $("#obd-note")?.addEventListener("click", (e) => {
     if (obdSaveNote(obd.last)) { e.target.disabled = true; e.target.textContent = "Saved to notes"; }
   });
-  const look = (q) => { dtcInput.value = q; searchDtc(q); setTimeout(() => dtcOut.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+  const look = (q) => { if (obd.last?.car) setCodeVehicle(obd.last.car); dtcInput.value = q; searchDtc(q); setTimeout(() => dtcOut.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
   obdEl.querySelectorAll(".obd-look").forEach((b) => b.addEventListener("click", () => look(b.dataset.code)));
   $("#obd-all-codes")?.addEventListener("click", () => { const r = obd.last; look([...new Set([...r.stored, ...r.pending, ...r.permanent])].join(" ")); });
 }
@@ -1702,9 +1767,9 @@ async function obdRead(step) {
   try {
     const r = await OBD.readAll(obd.elm, step);
     if (r.vin) {
-      const prev = obd.last?.vin === r.vin ? obd.last.car : null;
+      const prev = obd.last?.vin === r.vin && "litres" in (obd.last.car || {}) ? obd.last.car : null;
       r.car = prev || await getJSON(`${VPIC}/DecodeVinValues/${r.vin}?format=json`)
-        .then((d) => { const x = d.Results?.[0] || {}; return x.Make && x.ModelYear ? { year: x.ModelYear, make: x.Make, model: x.Model, trim: x.Trim } : null; })
+        .then((d) => { const x = d.Results?.[0] || {}; return x.Make && x.ModelYear ? { year: x.ModelYear, make: x.Make, model: x.Model, trim: x.Trim, series: x.Series || "", litres: x.DisplacementL || "" } : null; })
         .catch(() => null);
       if (r.car) setCodeVehicle(r.car);
     }

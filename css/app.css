@@ -249,6 +249,12 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 #specs-d > summary { padding-top: 10px; }
 .eng-block { background: var(--sunk); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
 .eng-block dl.specs { margin-top: 6px; }
+.car-causes { margin: 8px 0 14px; }
+.car-causes.on { padding: 10px 12px 12px; border-radius: var(--radius); border: 2px solid var(--ink); background: var(--accent-wash); }
+.car-causes.on > .lbl { color: var(--ink); }
+.car-causes h3 { margin: 10px 0 2px; }
+.car-causes p { margin: 4px 0; }
+.cc-forum { margin-top: 8px; }
 .mfr-box { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius); border: 2px solid var(--ink); background: var(--accent-wash); }
 .mfr-box .lbl { color: var(--ink); }
 .mfr-box .mfr-desc { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
