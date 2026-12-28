@@ -37,16 +37,37 @@ export class ObdError extends Error {
 }
 
 // ---------- Bluetooth link ----------
+// Any form of a Bluetooth ID (number, "FFF0", full string in either case) as a full lowercase string.
+const uuid = (k) => {
+  const s = (typeof k === "number" ? k.toString(16).padStart(4, "0") : String(k)).toLowerCase();
+  return s.length <= 8 ? `${s.padStart(8, "0")}-0000-1000-8000-00805f9b34fb` : s;
+};
+const errText = (e) => (typeof e === "string" ? e : [e?.name, e?.message].filter(Boolean).join(": ")) || "refused without a reason";
+const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error("no answer in time")), ms); })]).finally(() => clearTimeout(t)); };
+
+// Bluefy on iPhone refuses the whole request, with no message and no device list, when a service is given as a number,
+// so every ID is sent as a full 128-bit string. Chrome accepts both.
 export async function pickReader(showAll = false) {
-  const opts = showAll
-    ? { acceptAllDevices: true, optionalServices: VISIBLE }
-    : { filters: [...SERVICES.map((s) => ({ services: [s] })), ...NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))], optionalServices: VISIBLE };
-  try { return await navigator.bluetooth.requestDevice(opts); }
-  catch (e) {
-    if (e.name === "NotFoundError") throw new ObdError("cancelled");
-    if (e.name === "SecurityError") throw new ObdError("blocked", "This page isn't allowed to use Bluetooth here.");
-    throw e;
+  const optionalServices = VISIBLE.map(uuid);
+  const any = { acceptAllDevices: true, optionalServices };
+  const known = { filters: [...VISIBLE.filter((s) => s !== DEVICE_INFO).map((s) => ({ services: [uuid(s)] })), ...NAME_PREFIXES.map((namePrefix) => ({ namePrefix }))], optionalServices };
+  const tries = [...(showAll ? [] : [["known readers", known]]), ["all devices", any], ["all devices, no service list", { acceptAllDevices: true }]];
+  const log = [];
+  for (const [label, opts] of tries) {
+    const t = Date.now();
+    try { return await navigator.bluetooth.requestDevice(opts); }
+    catch (e) {
+      // Some iPhone browsers reject with a plain string or nothing at all instead of an Error.
+      if (e?.name === "NotFoundError" || /cancel/i.test(errText(e))) throw new ObdError("cancelled");
+      if (e?.name === "SecurityError" && !log.length) throw new ObdError("blocked", "This page isn't allowed to use Bluetooth here.");
+      log.push(`Ask for ${label}: ${errText(e)}`);
+      if (Date.now() - t > 1000) break; // a device list was probably on screen: don't open another
+    }
   }
+  const on = await within(Promise.resolve(navigator.bluetooth.getAvailability?.()), 2000).catch(() => undefined);
+  const err = new ObdError("picker");
+  err.report = ["The device list didn't open", ...log, `Bluetooth available: ${on ?? "unknown"}`, `Browser: ${navigator.userAgent}`].join("\n");
+  throw err;
 }
 
 export class BleLink {
@@ -54,26 +75,26 @@ export class BleLink {
   get name() { return this.device.name || "OBD2 reader"; }
   async open() {
     const d = this.device;
-    d.addEventListener("gattserverdisconnected", () => this.onClose?.());
+    d.addEventListener?.("gattserverdisconnected", () => this.onClose?.());
     let server;
-    try { server = await d.gatt.connect(); }
-    catch (e) { throw new ObdError("connect", e.message); }
+    try { server = await within(d.gatt.connect(), 20000); }
+    catch (e) { this.note(`Connect: ${errText(e)}`); throw new ObdError("connect", errText(e)); }
     let services = [];
-    try { services = await server.getPrimaryServices(); } catch {}
+    try { services = [...await within(server.getPrimaryServices(), 10000)]; } catch {}
     if (!services.length) {
-      for (const s of VISIBLE) { try { services.push(await server.getPrimaryService(s)); } catch {} }
+      for (const s of VISIBLE) { try { services.push(await within(server.getPrimaryService(uuid(s)), 3000)); } catch {} }
     }
     // Prefer known serial services, then any service that has both a notify and a write characteristic.
-    const rank = (s) => { const i = VISIBLE.findIndex((k) => uuid(k) === s.uuid); return i < 0 ? 99 : i; };
+    const rank = (s) => { const i = VISIBLE.findIndex((k) => uuid(k) === uuid(s.uuid)); return i < 0 ? 99 : i; };
     services.sort((a, b) => rank(a) - rank(b));
     const pairs = [];
     if (!services.length) this.note("No services this page is allowed to see");
     for (const svc of services) {
       this.note(`Service ${short(svc.uuid)}`);
       let chars = [];
-      try { chars = await svc.getCharacteristics(); } catch (e) { this.note(`  can't list: ${e.message}`); continue; }
+      try { chars = await svc.getCharacteristics(); } catch (e) { this.note(`  can't list: ${errText(e)}`); continue; }
       for (const c of chars) this.note(`  ${short(c.uuid)} ${PROPS.filter((p) => c.properties[p]).join(", ")}`);
-      if (svc.uuid === uuid(DEVICE_INFO)) { await this.readInfo(chars); continue; }
+      if (uuid(svc.uuid) === uuid(DEVICE_INFO)) { await this.readInfo(chars); continue; }
       const rx = chars.filter((c) => c.properties.notify || c.properties.indicate);
       const tx = chars.filter((c) => c.properties.writeWithoutResponse || c.properties.write);
       for (const r of rx) for (const t of tx) pairs.push([r, t]);
@@ -86,10 +107,10 @@ export class BleLink {
         await this.listen(...pair);
         ok ||= pair;
         if (pairs.length === 1 || await this.answers()) { this.onData = null; return; }
-      } catch (e) { err = e; this.note(`  ${short(pair[0].uuid)} / ${short(pair[1].uuid)}: ${e.message}`); }
+      } catch (e) { err = e; this.note(`  ${short(pair[0].uuid)} / ${short(pair[1].uuid)}: ${errText(e)}`); }
     }
     this.onData = null;
-    if (!ok) throw new ObdError("connect", err?.message);
+    if (!ok) throw new ObdError("connect", errText(err));
     await this.listen(...ok);
   }
   // Receive on one characteristic, send on another.
@@ -117,7 +138,7 @@ export class BleLink {
   }
   async readInfo(chars) {
     for (const [id, label] of [[0x2a29, "Maker"], [0x2a24, "Model"], [0x2a26, "Firmware"]]) {
-      const c = chars.find((x) => x.uuid === uuid(id) && x.properties.read);
+      const c = chars.find((x) => uuid(x.uuid) === uuid(id) && x.properties.read);
       if (c) try { this.note(`  ${label}: ${new TextDecoder().decode(await c.readValue()).replace(/\0/g, "")}`); } catch {}
     }
   }
@@ -137,8 +158,7 @@ export class BleLink {
   }
   close() { try { this.device.gatt.disconnect(); } catch {} }
 }
-const uuid = (k) => (typeof k === "number" ? `0000${k.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : k);
-const short = (u) => u.replace(/^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/, "$1");
+const short = (u) => uuid(u).replace(/^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$/, "$1");
 const PROPS = ["read", "write", "writeWithoutResponse", "notify", "indicate"];
 // Text as text, anything else as hex, so a reader with its own binary protocol shows up as such.
 function show(v) {
@@ -173,7 +193,7 @@ export class Elm {
       this.buf = "";
       const t = setTimeout(() => { this.wait = null; no(new ObdError("timeout", `No answer to ${c}`)); }, timeout);
       this.wait = { ok: (x) => { clearTimeout(t); ok(lines(x, c)); }, no: (e) => { clearTimeout(t); no(e); } };
-      this.link.write(c + "\r").catch((e) => { clearTimeout(t); this.wait = null; no(new ObdError("lost", e.message)); });
+      this.link.write(c + "\r").catch((e) => { clearTimeout(t); this.wait = null; no(new ObdError("lost", errText(e))); });
     });
     const p = this.q.then(run, run);
     this.q = p.catch(() => {});

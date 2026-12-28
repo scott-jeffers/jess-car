@@ -110,3 +110,29 @@ await bin.open();
 brx.send([0xaa, 0x01, 0xff]);
 assert.match(bin.report, /< hex aa 01 ff/);
 console.log("bluetooth channel tests passed");
+
+// ---------- device list request ----------
+const { pickReader } = await import("../js/obd.js");
+const FULL = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+let asked = [];
+const browser = (requestDevice) => Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "test", bluetooth: { getAvailability: async () => true, requestDevice: async (o) => { asked.push(o); return requestDevice(o); } } } });
+// Bluefy: any service that isn't a full string is refused at once, with nothing to say why.
+const allIds = (o) => [...(o.optionalServices || []), ...(o.filters || []).flatMap((f) => f.services || [])];
+browser((o) => { if (allIds(o).some((s) => typeof s !== "string" || !FULL.test(s))) throw undefined; return "picked"; });
+assert.equal(await pickReader(), "picked"); assert.equal(asked.length, 1);
+assert.equal(await pickReader(true), "picked"); assert.equal(asked.length, 2);
+// Filters refused: falls back to all devices.
+asked = []; browser((o) => { if (o.filters) throw ""; return "picked"; });
+assert.equal(await pickReader(), "picked"); assert.equal(asked.length, 2);
+// Everything refused: a report, never a blank error. Closing the list isn't an error and doesn't reopen it.
+browser(() => { throw undefined; });
+await assert.rejects(pickReader(), (e) => e.kind === "picker" && /known readers: refused without a reason/.test(e.report) && /Bluetooth available: true/.test(e.report));
+for (const c of ["User cancelled", Object.assign(new Error("x"), { name: "NotFoundError" })]) {
+  asked = []; browser(() => { throw c; });
+  await assert.rejects(pickReader(), (e) => e.kind === "cancelled"); assert.equal(asked.length, 1);
+}
+// IDs reported in short or upper-case form still match.
+const urx = new FakeChar("FFF1", { notify: true }), utx = new FakeChar("FFF2", { write: true });
+const up = new BleLink(fakeDevice("FIXD", [["180A", []], ["FFF0", [urx, utx]]]));
+await up.open(); assert.equal(up.rx, urx); assert.match(up.report, /Service fff0/);
+console.log("device list tests passed");
