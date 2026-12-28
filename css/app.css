@@ -596,5 +596,9 @@ ul.ups .body p { margin: 4px 0; }
 .scan-msg { margin: 0; max-width: 34em; padding: 10px 14px; border-radius: 10px; background: rgba(0, 0, 0, .65); font-size: 1rem; line-height: 1.35; }
 #vin-scan[data-state="notVin"] .scan-msg { background: rgba(138, 90, 0, .9); }
 #vin-scan[data-state="found"] .scan-msg { background: var(--accent); color: var(--accent-ink); font: 700 1.15rem var(--mono); letter-spacing: .05em; }
-#vin-scan[data-state="denied"] .scan-msg, #vin-scan[data-state="nocam"] .scan-msg, #vin-scan[data-state="fail"] .scan-msg, #vin-scan[data-state="loadFail"] .scan-msg { background: #fff; color: #1D252C; }
-.scan-type { min-height: 48px; padding: 0 20px; border-radius: 24px; background: #fff; color: #1D252C; font-weight: 700; }
+#vin-scan[data-state="denied"] .scan-msg, #vin-scan[data-state="nocam"] .scan-msg, #vin-scan[data-state="fail"] .scan-msg { background: #fff; color: #1D252C; }
+.scan-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.scan-actions button { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; border-radius: 24px; background: rgba(0, 0, 0, .6); color: #fff; font-weight: 700; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .7); }
+.scan-actions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#vin-scan.slow .scan-photo, #vin-scan[data-state="photoFail"] .scan-photo, #vin-scan[data-state="denied"] .scan-photo, #vin-scan[data-state="nocam"] .scan-photo, #vin-scan[data-state="fail"] .scan-photo { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+#vin-scan[data-state="photoFail"] .scan-msg { background: #fff; color: #1D252C; }
