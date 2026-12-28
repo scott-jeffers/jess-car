@@ -99,7 +99,7 @@ $("#vin-form").addEventListener("submit", (e) => {
   lookupVin(vin);
 });
 
-// Camera scan of the VIN barcode (door jamb sticker). Typing stays the fallback.
+// Camera scan of the VIN: door-jamb barcode or the printed windshield plate. Typing stays the fallback.
 const scanBtn = $("#vin-scan-btn");
 if (scanSupported()) {
   scanBtn.hidden = false;
@@ -109,15 +109,17 @@ if (scanSupported()) {
     const r = await scanVin();
     if (r?.vin) {
       vinInput.value = r.vin;
-      lookupVin(r.vin);
+      lookupVin(r.vin, { ocr: r.ocr });
     } else if (r?.typed) {
+      if (r.draft) vinInput.value = r.draft;
+      if (r.unsure) out.innerHTML = `<div class="card error">The scan read <b class="vin-mono" style="display:inline">${esc(r.draft)}</b>, but its check digit doesn't match, so a character is probably misread (S and 5, B and 8, Z and 2 look alike). Check it against the car, fix it above, then tap Look up VIN.</div>`;
       vinInput.focus();
     }
   });
 }
 
 let navVin = null; // VIN of the lookup in flight, so its own hash change isn't treated as navigation
-async function lookupVin(vin) {
+async function lookupVin(vin, { ocr = false } = {}) {
   navVin = vin;
   location.hash = "vin=" + vin;
   renderSeq++; // drop late responses for the previous vehicle
@@ -126,7 +128,7 @@ async function lookupVin(vin) {
     const data = await getJSON(`${VPIC}/DecodeVinValues/${vin}?format=json`);
     const r = data.Results?.[0] || {};
     if (!r.Make || !r.ModelYear) {
-      out.innerHTML = `<div class="card error">NHTSA couldn't decode this VIN. ${esc(r.ErrorText || "")}</div>`;
+      out.innerHTML = `<div class="card error">NHTSA couldn't decode this VIN. ${esc(r.ErrorText || "")}${ocr ? `<p style="margin:8px 0 0"><b>The camera read this VIN from printed text, so a character may be misread.</b> Check it against the car, fix it above, then tap Look up VIN.</p>` : ""}</div>`;
       return;
     }
     const v = {
