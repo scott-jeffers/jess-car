@@ -98,48 +98,53 @@ a { color: var(--link); text-underline-offset: 2px; }
   border: 0; border-radius: var(--radius); background: var(--card); color: var(--ink); font: 600 .95rem var(--sans); cursor: pointer; }
 .top-btn .ic { width: 20px; height: 20px; }
 
-/* App tabs. Desktop: a segmented control in the header. Phones: the bottom tab bar, below. */
+/* App tabs. Desktop: a segmented control in the header. Phones: see below. */
 .tabbar { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 9%, var(--bg)); }
 .tabbar button { flex: 1; min-height: 44px; min-width: 0; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--ink);
   display: flex; align-items: center; justify-content: center; gap: 6px; font: 600 .95rem var(--sans); cursor: pointer; touch-action: manipulation; }
 .tabbar svg { display: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .tabbar button.active { background: var(--card); box-shadow: 0 1px 0 var(--line); }
 @media (prefers-color-scheme: dark) { .tabbar button.active { background: color-mix(in srgb, var(--ink) 24%, var(--bg)); box-shadow: none; } }
-/* Phone, in a Safari tab or the Home Screen app: the classic bottom tab bar.
-   In Safari it is a plain fixed bar that rides on top of Safari's own toolbar; script never nudges it
-   there (that fights the toolbar's animation). The header keeps one height: once you scroll past the
-   car's name, the name takes the place of the "Jess Car" title. */
+/* Phone in a browser (Safari, Bluefy, Chrome): a row of tabs under the header, part of the sticky
+   header, so the bottom of the screen is left to the browser's own toolbar (two button rows stacked
+   there were easy to mis-tap) and the browser can tuck its toolbar away while you scroll.
+   The header keeps one height: the tabs never move or hide, and once you scroll past the car's name
+   the name only takes the place of the "Jess Car" title on the first row. */
 @media (max-width: 959px) {
-  :root { --tabbar-h: 56px; }
-  .top h1 { flex: 1; min-width: 0; }
+  :root { --tabbar-h: 0px; }
+  .top { flex-wrap: wrap; row-gap: 0; padding-bottom: 0; }
+  .top h1 { flex: 1; min-width: 0; min-height: 44px; order: 1; }
+  .top-car { order: 1; }
+  .top-btn { order: 2; }
   body.has-car:not(.vin-open) .top-btn { display: inline-flex; }
   .top-btn span { display: none; }
   body.has-car.car-pinned[data-tab="vehicle"] .top h1 { flex: none; }
   body.has-car.car-pinned[data-tab="vehicle"] .top h1 .ttl { display: none; }
   body.has-car.car-pinned[data-tab="vehicle"] .top-car { display: block; }
   .tabbar {
-    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-    gap: 0; border-radius: 0; background: var(--card); box-shadow: 0 -1px 0 var(--line);
+    order: 3; flex: 0 0 calc(100% + 32px); margin: 8px -16px 0; padding: 0 4px;
+    gap: 0; border-radius: 0; background: none; box-shadow: none; border-top: 1px solid var(--line-soft, var(--line));
+  }
+  .tabbar button { position: relative; min-height: 42px; gap: 7px; border-radius: 0; font-size: .85rem; color: var(--muted); }
+  .tabbar button.active { background: none; box-shadow: none; color: var(--ink); }
+  .tabbar button.active::after { content: ""; position: absolute; left: 22%; right: 22%; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--ink); }
+  .tabbar svg { display: block; }
+}
+
+/* Home Screen app on a phone: no browser toolbar, so the classic bottom tab bar. */
+@media (max-width: 959px) and (display-mode: standalone) {
+  :root { --tabbar-h: 56px; }
+  .top { flex-wrap: nowrap; padding-bottom: 8px; }
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0;
+    background: var(--card); border-top: 0; box-shadow: 0 -1px 0 var(--line);
     padding: 2px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     will-change: transform; transition: opacity .18s ease, visibility .18s;
   }
-  .tabbar button { flex-direction: column; gap: 2px; min-height: var(--tabbar-h); font-size: .7rem; color: var(--muted); }
-  .tabbar button.active { background: none; box-shadow: none; color: var(--ink); }
-  .tabbar button.active svg { color: var(--ink); }
-  .tabbar svg { display: block; width: 26px; height: 26px; }
+  .tabbar button { flex-direction: column; gap: 2px; min-height: var(--tabbar-h); font-size: .7rem; }
+  .tabbar button.active::after { content: none; }
+  .tabbar svg { width: 26px; height: 26px; }
   .tabbar.kb { visibility: hidden; opacity: 0; pointer-events: none; }
-}
-
-/* Phone in a Safari tab: lock the tab bar above Safari's toolbar, and make it a slim single row.
-   The page scrolls inside <body> instead of the document, so Safari never sees a page scroll and
-   never hides its toolbar. That stops the tab bar sliding down ~108pt and growing 34pt (home-bar
-   padding) every time the scroll direction changes. The Home Screen app keeps the taller bar. */
-@media (max-width: 959px) and (display-mode: browser) {
-  :root { --tabbar-h: 44px; }
-  html { height: 100%; overflow: hidden; }
-  body { height: 100%; min-height: 0; overflow-y: auto; scroll-padding-top: calc(var(--top-h, 0px) + var(--nav-h, 0px) + 8px); }
-  .tabbar button { flex-direction: row; gap: 8px; font-size: .8rem; }
-  .tabbar svg { width: 22px; height: 22px; }
 }
 
 /* ---------------- layout ---------------- */
@@ -490,8 +495,11 @@ ul.ups .body p { margin: 4px 0; }
 
 /* landscape phones: give the content room (header scrolls away) */
 @media (max-height: 500px) and (orientation: landscape) and (max-width: 959px) {
-  .top { position: static; min-height: 0; padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 6px; }
+  .top { position: static; min-height: 0; padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 0; }
+}
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 959px) and (display-mode: standalone) {
   :root { --tabbar-h: 44px; }
+  .top { padding-bottom: 6px; }
   .tabbar button { flex-direction: row; gap: 8px; font-size: .8rem; }
   .tabbar svg { width: 22px; height: 22px; }
 }
