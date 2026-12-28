@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-terms="2026-12-28">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,8 +18,61 @@
   <link rel="preload" href="fonts/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    // Show the terms before the first paint unless this version was already agreed to (js/terms.js).
+    (function (d) {
+      var ok = false;
+      try { ok = JSON.parse(localStorage.getItem("jc:terms")).v === d.dataset.terms; } catch (e) {}
+      if (!ok) d.classList.add("terms-open");
+    })(document.documentElement);
+  </script>
 </head>
 <body data-tab="vehicle">
+  <!-- TERMS OF USE: shown first, until agreed to (js/terms.js). If the wording changes, change data-terms on <html>. -->
+  <section id="terms" aria-labelledby="terms-title">
+    <div class="terms-brand"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="5" fill="#FFC21A" stroke="#1D252C" stroke-width="2"/><path d="M7 15l1.6-4.6A2 2 0 0 1 10.5 9h7a2 2 0 0 1 1.9 1.4L21 15M6 15h16v4H6z" fill="none" stroke="#1D252C" stroke-width="2" stroke-linejoin="round"/></svg><span>Jess Car</span></div>
+    <div class="card terms-body">
+      <h1 id="terms-title" tabindex="-1">Terms of use</h1>
+      <p class="small muted">Last updated December 28, 2026</p>
+      <p>Please read these before you use Jess Car. "We" means the people who make it.</p>
+
+      <h2>Use it as a reference, not the final word</h2>
+      <p>Code meanings, likely causes, recalls, bulletins, service intervals and part matches can be wrong, incomplete, out of date, or not right for the car in front of you. Much of it comes from NHTSA, the EPA and other outside sources.</p>
+      <p>Step-by-step fix notes are summaries of the makers' bulletins. <b>No mechanic has checked those summaries.</b> Before you work on a car or buy parts, check the maker's own service information.</p>
+
+      <h2>Work safely</h2>
+      <p>Working on a car can injure or kill you or someone else. Only do work you have the skills and tools for, and follow the maker's safety steps. Don't use Jess Car while driving.</p>
+
+      <h2>Reading and clearing codes</h2>
+      <ul>
+        <li>Only connect to a car you own or have permission to work on, and park it first.</li>
+        <li>Clearing codes erases stored data and resets the emissions readiness checks. It doesn't fix the fault, and the car may not pass an emissions test until it has been driven more.</li>
+        <li>No codes doesn't mean no faults. Jess Car can't reach every module on every car, including ABS and airbag modules.</li>
+        <li>Don't clear codes to hide a problem from a buyer or an inspector.</li>
+      </ul>
+
+      <h2>Recalls</h2>
+      <p>Recalls are listed by year, make and model, not for one exact car. To find out if a car has an open recall, check its VIN at <a href="https://www.nhtsa.gov/recalls" target="_blank" rel="noopener">nhtsa.gov/recalls</a> or ask the maker.</p>
+
+      <h2>As is, and you accept all liability</h2>
+      <p><b>Jess Car is free software provided "as is", without warranties of any kind, express or implied, including any implied warranty of merchantability or fitness for a particular purpose.</b></p>
+      <p><b>By using Jess Car, you accept all risk and all liability for how you use it and for what results, including any injury, damage, lost money or other loss.</b></p>
+      <p><b>As far as the law allows, we are not liable for any loss or harm that comes from using Jess Car or relying on what it shows.</b> Some places don't allow these limits, so parts of this section may not apply to you.</p>
+
+      <h2>The rest</h2>
+      <ul>
+        <li>Anyone may use Jess Car for free, for their own cars or for paid work. These terms cover using the app. Its <a href="https://github.com/scott-jeffers/jess-car" target="_blank" rel="noopener">source code</a> has its own license, the <a href="https://github.com/scott-jeffers/jess-car/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a>.</li>
+        <li>Jess Car isn't affiliated with NHTSA, the EPA, any car maker, or any maker of code readers.</li>
+        <li>If these terms change, Jess Car will ask you to agree again.</li>
+      </ul>
+    </div>
+    <div class="terms-bar">
+      <p class="small">By tapping "I agree", you accept these terms, including all liability for how you use Jess Car. If you don't agree, please don't use Jess Car.</p>
+      <button type="button" class="primary wide" id="terms-agree">I agree</button>
+      <button type="button" class="btn-sec" id="terms-back">Back to Jess Car</button>
+    </div>
+  </section>
+
   <header class="top">
     <h1 id="title"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="5" fill="#FFC21A" stroke="#1D252C" stroke-width="2"/><path d="M7 15l1.6-4.6A2 2 0 0 1 10.5 9h7a2 2 0 0 1 1.9 1.4L21 15M6 15h16v4H6z" fill="none" stroke="#1D252C" stroke-width="2" stroke-linejoin="round"/></svg><span class="ttl">Jess Car</span></h1>
     <div class="top-car" id="top-car" aria-live="polite"><b></b> <span></span></div>

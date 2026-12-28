@@ -5,6 +5,7 @@ import * as OBD from "./obd.js";
 import { vinCheckDigitOk } from "./vin.js";
 import { fixNotesFor } from "./fixnotes.js";
 import { matchBulletins, matchComplaints, forumSearchUrl } from "./causes.js";
+import { whenAgreed, openTerms } from "./terms.js";
 import { scanVin, scanSupported, preloadScanner } from "./scan.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
 
@@ -1235,7 +1236,9 @@ function renderGarage() {
       <p>Free and ad-free. Everything you save stays on this device.</p>
       <p class="muted">Sources: NHTSA vPIC VIN decoder, NHTSA recalls & complaints, the <a href="https://github.com/foerbsnavi/OBDex" target="_blank" rel="noopener">OBDex</a> trouble-code dataset (CC0), and <a href="https://github.com/Wal33D/dtc-database" target="_blank" rel="noopener">dtc-database</a> for make-specific codes (MIT). Not affiliated with NHTSA. Always verify against OEM service information.</p>
       <p class="muted">Add to Home Screen: tap Share → Add to Home Screen in Safari.</p>
+      <button type="button" class="link small" id="terms-open">Terms of use</button>
     </div>`;
+  $("#terms-open").addEventListener("click", openTerms);
   const all = [...g, ...r];
   el.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => {
     const v = all.find((x) => vKey(x) === b.dataset.k);
@@ -1952,6 +1955,12 @@ function renderHome() {
   addEventListener("resize", setTopH);
   if ("ResizeObserver" in window) new ResizeObserver(setTopH).observe($(".top"));
   if (/Android/i.test(navigator.userAgent)) $("#vin-hint").textContent = "Tip: long-press the field and choose the camera / Google Lens option to read the VIN off the dash or door jamb.";
+  // Nothing is looked up, not even a VIN in the link that opened the app, until the terms are agreed to.
+  whenAgreed(openFromLink);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+
+function openFromLink() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith("vin=")) { vinInput.value = h.slice(4); lookupVin(cleanVin(h.slice(4))); }
   else if (h.startsWith("ymm=")) { const [y, mk, md] = h.slice(4).split("|"); if (md) lookupYmm(y, mk, md); }
@@ -1965,5 +1974,4 @@ function renderHome() {
     else if (h.startsWith("ymm=")) { const [y, mk, md] = h.slice(4).split("|"); if (md && vKey(curVehicle || {}) !== `${y}|${mk}|${md}`) { showTab("vehicle"); lookupYmm(y, mk, md); } }
     else if (!h) { showTab("vehicle"); renderHome(); }
   });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-})();
+}

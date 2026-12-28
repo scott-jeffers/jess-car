@@ -611,3 +611,21 @@ ul.ups .body p { margin: 4px 0; }
 .scan-actions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #vin-scan.slow .scan-photo, #vin-scan[data-state="photoFail"] .scan-photo, #vin-scan[data-state="denied"] .scan-photo, #vin-scan[data-state="nocam"] .scan-photo, #vin-scan[data-state="fail"] .scan-photo { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
 #vin-scan[data-state="photoFail"] .scan-msg { background: #fff; color: #1D252C; }
+
+/* ---------------- terms of use (first screen) ---------------- */
+#terms { display: none; max-width: 720px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 14px) calc(env(safe-area-inset-right) + 12px) 0 calc(env(safe-area-inset-left) + 12px); }
+.terms-open #terms { display: block; }
+.terms-open .top, .terms-open main { display: none; }
+.terms-brand { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; font: 700 1.5rem/1 var(--cond); }
+.terms-body h1 { margin: 0; font: 700 2rem/1 var(--cond); }
+.terms-body h1:focus { outline: none; }
+.terms-body h2 { margin: 20px 0 6px; font-size: 1.3rem; }
+.terms-body p { margin: 0 0 8px; }
+.terms-body ul { margin: 0; padding-left: 20px; }
+.terms-body li { margin-bottom: 6px; }
+/* The button stays in reach while the terms scroll behind it. */
+.terms-bar { position: sticky; bottom: 0; margin: 0 -12px; padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px); background: var(--bg); border-top: 1px solid var(--line); }
+.terms-bar p { margin: 0 0 10px; }
+.terms-bar .wide { width: 100%; margin: 0; }
+#terms-back, .terms-reread #terms-agree, .terms-reread .terms-bar p { display: none; }
+.terms-reread #terms-back { display: flex; width: 100%; justify-content: center; }
