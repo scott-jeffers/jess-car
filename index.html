@@ -141,6 +141,22 @@
     </section>
   </main>
   <dialog id="obd-clear" aria-label="Clear trouble codes"></dialog>
+  <!-- Asked before the first Bluetooth connection. If the wording changes, change data-terms on <html>. -->
+  <dialog id="obd-terms" aria-labelledby="obd-terms-title">
+    <div class="obd-sheet">
+      <div class="grab"></div>
+      <h2 id="obd-terms-title">Before you connect to a car</h2>
+      <p class="small muted" style="margin:0">Jess Car will talk to the car's computers through your Bluetooth reader.</p>
+      <ul class="obd-warn">
+        <li><span>Only connect to a car you own or have permission to work on. Park it first, and don't use the reader while driving.</span></li>
+        <li><span>What it reads can be wrong or incomplete. No codes doesn't mean no faults.</span></li>
+        <li><span>Clearing codes erases stored data and doesn't fix the fault.</span></li>
+        <li><span><b>Jess Car is provided "as is". By connecting, you accept all risk and all liability for what results, including any harm to the car, the reader or anyone's safety. As far as the law allows, we are not liable.</b></span></li>
+      </ul>
+      <p class="small" style="margin:10px 0 0">This is part of the <button type="button" class="link small" id="obd-terms-read">terms of use</button>.</p>
+      <div class="obd-btns two"><button type="button" class="btn-s" id="obd-terms-no">Cancel</button><button type="button" class="primary" id="obd-terms-yes">I agree</button></div>
+    </div>
+  </dialog>
 
 
   <script type="module" src="js/app.js"></script>
