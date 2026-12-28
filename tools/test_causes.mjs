@@ -1,5 +1,6 @@
 // Car-specific code matching tests: node tools/test_causes.mjs
 import assert from "node:assert/strict";
+import { FIX_NOTES, fixNotesFor } from "../js/fixnotes.js";
 import { codeMatcher, matchBulletins, matchComplaints, forumSearchUrl } from "../js/causes.js";
 
 const hit = (code, text) => codeMatcher(code)(text);
@@ -36,4 +37,23 @@ const url = forumSearchUrl({ year: "2017", make: "Volkswagen", model: "Golf Allt
 assert.equal(new URL(url).searchParams.get("q"), "2017 Volkswagen Golf Alltrack 1.8L P00AF forum cause fix");
 assert.ok(!url.includes("SECRET"));
 assert.equal(new URL(forumSearchUrl(null, "P0300")).searchParams.get("q"), "P0300 forum cause fix");
+// step-by-step notes: only on the cars their bulletin covers
+const vw = (year, model, litres = "", extra = {}) => ({ year, make: "VOLKSWAGEN", model, litres, ...extra });
+const t = (car, code) => fixNotesFor(car, code).map((n) => n.title).join();
+const WG = "Stuck turbo wastegate";
+for (const c of [vw("2017", "Golf Alltrack", "1.8"), vw("2017", "Golf Alltrack"), vw("2015", "Golf SportWagen", "1.8"), vw("2018", "Golf", "1.8"), vw("2016", "GTI", "2.0"), vw("2016", "Golf GTI", "2.0"),
+  vw("2019", "Golf R", "2.0"), vw("2020", "Jetta", "2.0", { trim: "GLI" }), vw("2020", "Atlas Cross Sport", "2.0")]) assert.equal(t(c, "P00AF"), WG, c.model);
+for (const c of [vw("2015", "Golf", "2.0"), vw("2019", "Golf", "1.4"), vw("2014", "Golf", "1.8"), vw("2020", "Jetta", "1.4"), vw("2019", "Atlas", "3.6"), vw("2017", "Passat", "1.8"),
+  vw("2019", "Atlas Cross Sport", "2.0"), { ...vw("2017", "Golf", "1.8"), make: "FORD" }, null]) assert.equal(t(c, "P00AF"), "", c?.model);
+assert.match(t(vw("2017", "Golf Alltrack", "1.8"), "P0302"), /^Misfire/);
+assert.equal(t(vw("2012", "Jetta", "2.0", { fuel: "Diesel" }), "P0302"), "");
+assert.equal(t(vw("2012", "Routan", "3.6"), "P0302"), "");
+assert.match(t(vw("2017", "Golf", "1.8"), "P0171"), /bad gas/);
+assert.match(t(vw("2017", "Golf Alltrack"), "C101C"), /A-pillar/);
+assert.equal(t(vw("2017", "Golf R"), "C101C"), "");
+assert.match(t(vw("2017", "Tiguan"), "B10F4"), /antenna/);
+assert.match(t(vw("2017", "Beetle"), "B2032"), /radar/);
+assert.match(t(vw("2017", "Golf"), "C101F"), /ABS/);
+for (const n of FIX_NOTES) { assert.ok(n.steps.length && n.applies && n.src.length); for (const [, u] of n.src) assert.match(u, /^https:\/\/static\.nhtsa\.gov\/.+\.pdf$/); for (const c of n.codes) assert.match(c, /^[PBCU][0-3][0-9A-F]{3}$/); }
+
 console.log("causes: all tests passed");

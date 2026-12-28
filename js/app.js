@@ -3,6 +3,7 @@ import { engineInfo } from "./engines.js";
 import { maintenancePlan, PRIORITY } from "./maintenance.js";
 import * as OBD from "./obd.js";
 import { vinCheckDigitOk } from "./vin.js";
+import { fixNotesFor } from "./fixnotes.js";
 import { matchBulletins, matchComplaints, forumSearchUrl } from "./causes.js";
 import { scanVin, scanSupported, preloadScanner } from "./scan.js";
 import { PARTS as PART_CATALOG, PRICE_SOURCE, donorGroups, partLinks, suggestedParts, fitTip } from "./parts.js";
@@ -1374,7 +1375,7 @@ function setCodeVehicle(v) {
   const g = makeGroup(v.make);
   makeSel.value = g;
   store.set("dtcGroup", g);
-  codeCar = v.year && v.model ? { year: v.year, make: v.make, model: v.model, series: v.series || "", trim: v.trim || "", litres: v.litres || v.raw?.DisplacementL || "" } : null;
+  codeCar = v.year && v.model ? { year: v.year, make: v.make, model: v.model, series: v.series || "", trim: v.trim || "", litres: v.litres || v.raw?.DisplacementL || "", fuel: v.fuel || v.raw?.FuelTypePrimary || "" } : null;
   store.set("codeCar", codeCar);
 }
 
@@ -1470,6 +1471,10 @@ async function carComplaints(v) {
 const DRIVER_AIDS = /cruise|emergency braking|lane keep|parking brake|camera|infotainment|cluster|ABS|steering/i;
 const ccMore = (html, n) => (n > 0 ? `<details class="item cc-more"><summary><b class="small">${n} more</b></summary><div class="body"><ul class="list">${html}</ul></div></details>` : "");
 
+const fixNoteHtml = (n) => `<div class="fix-note"><h3>${esc(n.title)}</h3><ol>${n.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+  ${n.tip ? `<p class="small">${esc(n.tip)}</p>` : ""}
+  <p class="small muted">Covers ${esc(n.applies)}. Our summary of ${n.src.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join(" and ")}.</p></div>`;
+
 async function fillCarCauses() {
   const boxes = [...dtcOut.querySelectorAll(".car-causes")];
   const car = activeCodeCar();
@@ -1479,7 +1484,8 @@ async function fillCarCauses() {
     return;
   }
   const head = `<div class="lbl">On this car · ${esc(vName(car))}${+car.litres ? ` ${(+car.litres).toFixed(1)}L` : ""}</div>`;
-  for (const b of boxes) { b.classList.add("on"); b.innerHTML = `${head}<div class="loading" role="status">Checking its bulletins and complaints…</div>${forum(b.dataset.code)}`; }
+  const notes = (code) => fixNotesFor(car, code).map(fixNoteHtml).join("");
+  for (const b of boxes) { b.classList.add("on"); b.innerHTML = `${head}${notes(b.dataset.code)}<div class="loading" role="status">Checking its bulletins and complaints…</div>${forum(b.dataset.code)}`; }
   const [bul, com] = await Promise.all([carBulletins(car), carComplaints(car)].map((p) => p.catch(() => null)));
   for (const b of boxes) {
     if (!b.isConnected) continue; // a newer search replaced it
@@ -1492,8 +1498,8 @@ async function fillCarCauses() {
         <div class="small muted">${esc(niceDate(c.dateComplaintFiled))}</div></summary><div class="body"><p style="white-space:pre-wrap">${esc(c.summary)}</p></div></details></li>`;
     const parts = cs.length >= 3 ? minedParts(cs).filter(([k]) => k !== "Check engine light" && !(code[0] === "P" && DRIVER_AIDS.test(k))).slice(0, 5) : [];
     const failed = [!bul && "bulletins", !com && "complaints"].filter(Boolean);
-    const none = [bul && !tsbs.length && "bulletin", com && !cs.length && "owner complaint"].filter(Boolean);
-    b.innerHTML = `${head}
+    const none = [bul && !tsbs.length && !notes(code) && "bulletin summary", com && !cs.length && "owner complaint"].filter(Boolean);
+    b.innerHTML = `${head}${notes(code)}
       ${tsbs.length ? `<h3>Maker bulletins that name ${esc(code)}</h3><ul class="list">${tsbs.slice(0, 3).map(tsbLi).join("")}</ul>${ccMore(tsbs.slice(3).map(tsbLi).join(""), tsbs.length - 3)}
         <p class="small muted">Open the PDF to check that it covers this engine.</p>` : ""}
       ${cs.length ? `<h3>Owner complaints that name ${esc(code)}</h3><p class="small">${cs.length} of ${com.length} filed for this car.${parts.length ? ` They also mention: ${parts.map(([k, , n]) => `${esc(k.toLowerCase())} (${n})`).join(", ")}.` : ""}</p>
@@ -1767,9 +1773,9 @@ async function obdRead(step) {
   try {
     const r = await OBD.readAll(obd.elm, step);
     if (r.vin) {
-      const prev = obd.last?.vin === r.vin && "litres" in (obd.last.car || {}) ? obd.last.car : null;
+      const prev = obd.last?.vin === r.vin && "fuel" in (obd.last.car || {}) ? obd.last.car : null;
       r.car = prev || await getJSON(`${VPIC}/DecodeVinValues/${r.vin}?format=json`)
-        .then((d) => { const x = d.Results?.[0] || {}; return x.Make && x.ModelYear ? { year: x.ModelYear, make: x.Make, model: x.Model, trim: x.Trim, series: x.Series || "", litres: x.DisplacementL || "" } : null; })
+        .then((d) => { const x = d.Results?.[0] || {}; return x.Make && x.ModelYear ? { year: x.ModelYear, make: x.Make, model: x.Model, trim: x.Trim, series: x.Series || "", litres: x.DisplacementL || "", fuel: x.FuelTypePrimary || "" } : null; })
         .catch(() => null);
       if (r.car) setCodeVehicle(r.car);
     }

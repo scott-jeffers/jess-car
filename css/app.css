@@ -255,6 +255,9 @@ button, summary, .chip, a.stat { -webkit-user-select: none; user-select: none; }
 .car-causes h3 { margin: 10px 0 2px; }
 .car-causes p { margin: 4px 0; }
 .cc-forum { margin-top: 8px; }
+.fix-note { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.fix-note ol { margin: 6px 0; padding-left: 22px; }
+.fix-note li { margin: 4px 0; }
 .mfr-box { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius); border: 2px solid var(--ink); background: var(--accent-wash); }
 .mfr-box .lbl { color: var(--ink); }
 .mfr-box .mfr-desc { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
