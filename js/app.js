@@ -1742,8 +1742,8 @@ function obdNoteCleared(r, noteT, t) {
 }
 
 function bindObd() {
-  $("#obd-connect")?.addEventListener("click", () => obdConnect(false));
-  $("#obd-all")?.addEventListener("click", () => obdConnect(true));
+  $("#obd-connect")?.addEventListener("click", () => obdAgreed(() => obdConnect(false)));
+  $("#obd-all")?.addEventListener("click", () => obdAgreed(() => obdConnect(true)));
   $("#obd-copy")?.addEventListener("click", (e) => {
     navigator.clipboard?.writeText(location.origin + location.pathname).then(() => { e.target.textContent = "Copied"; }, () => {});
   });
@@ -1763,6 +1763,26 @@ function bindObd() {
   obdEl.querySelectorAll(".obd-look").forEach((b) => b.addEventListener("click", () => look(b.dataset.code)));
   $("#obd-all-codes")?.addEventListener("click", () => { const r = obd.last; look([...new Set([...r.stored, ...r.pending, ...r.permanent])].join(" ")); });
 }
+
+// One more "I agree" before the first connection on this device, and again when the terms change.
+// Browsers only open the Bluetooth device list straight from a tap, so connect() has to run inside
+// the "I agree" click itself: no await or timer in between.
+const readerDlg = $("#obd-terms"), TERMS = document.documentElement.dataset.terms;
+let readerOk = store.get("obdTerms", null)?.v === TERMS, connectAfter = null;
+function obdAgreed(connect) {
+  if (readerOk) return connect();
+  connectAfter = connect;
+  readerDlg.showModal();
+}
+$("#obd-terms-yes").addEventListener("click", () => {
+  readerOk = true;
+  store.set("obdTerms", { v: TERMS, at: new Date().toISOString() });
+  readerDlg.close();
+  connectAfter();
+});
+$("#obd-terms-no").addEventListener("click", () => readerDlg.close());
+$("#obd-terms-read").addEventListener("click", () => { readerDlg.close(); openTerms(); });
+readerDlg.addEventListener("click", (e) => { if (e.target === readerDlg) readerDlg.close(); });
 
 async function obdConnect(showAll) {
   obd.err = null; obd.report = "";

@@ -568,8 +568,8 @@ ul.ups .body p { margin: 4px 0; }
 .obd-mods > li { padding: 10px 0; }
 .obd-mod-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .obd-mod-h b { flex: 1; min-width: 0; }
-#obd-clear { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92dvh; background: var(--card); color: var(--ink); border-radius: 16px 16px 0 0; }
-#obd-clear::backdrop { background: rgba(0, 0, 0, .55); }
+#obd-clear, #obd-terms { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92dvh; background: var(--card); color: var(--ink); border-radius: 16px 16px 0 0; }
+#obd-clear::backdrop, #obd-terms::backdrop { background: rgba(0, 0, 0, .55); }
 .obd-sheet { padding: 10px 18px calc(env(safe-area-inset-bottom) + 20px); }
 .obd-sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
 .obd-sheet h2 { font: 700 1.5rem/1.1 var(--cond); margin: 0 0 4px; }
