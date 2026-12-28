@@ -54,6 +54,17 @@ assert.equal(t(vw("2017", "Golf R"), "C101C"), "");
 assert.match(t(vw("2017", "Tiguan"), "B10F4"), /antenna/);
 assert.match(t(vw("2017", "Beetle"), "B2032"), /radar/);
 assert.match(t(vw("2017", "Golf"), "C101F"), /ABS/);
+const mz = (year, model, litres = "", extra = {}) => ({ year, make: "MAZDA", model, litres, ...extra });
+const cx70 = mz("2025", "CX-70", "3.3", { trim: "3.3 Turbo S Premium Plus" });
+for (const [code, re] of [["P0011", /cam timing/], ["P0DAB", /software first/], ["P0D2D", /cable/], ["U0401", /cable/], ["P0462", /fuel level/], ["P2507", /F1 fuse/], ["P1260", /Key fob/], ["U0198", /reset/],
+  ["B10A3", /headlight/], ["B1456", /liftgate/i], ["P2610", /software update/], ["U0415", /Won't clear.*OBD port/], ["B1182", /gadgets/]]) assert.match(t(cx70, code), re, code);
+assert.match(t(mz("2025", "CX-70"), "P0DAB"), /48V/);
+for (const c of [mz("2025", "CX-70 PHEV"), mz("2025", "CX-90", "2.5"), mz("2025", "CX-50", "2.5"), mz("2025", "CX-7"), { ...cx70, make: "FORD" }]) assert.equal(t(c, "P0DAB"), "", c.model);
+assert.equal(t(mz("2026", "CX-70", "3.3"), "P0011"), "", "built after the fix");
+assert.equal(t(mz("2010", "TRIBUTE"), "C0023"), "");
+assert.match(t(mz("2010", "MAZDA3"), "C0023"), /gadgets/);
+assert.equal(t(mz("2018", "CX-5"), "P1260"), "");
+assert.equal(t(cx70, "P0302"), "");
 for (const n of FIX_NOTES) { assert.ok(n.steps.length && n.applies && n.src.length); for (const [, u] of n.src) assert.match(u, /^https:\/\/static\.nhtsa\.gov\/.+\.pdf$/); for (const c of n.codes) assert.match(c, /^[PBCU][0-3][0-9A-F]{3}$/); }
 
 console.log("causes: all tests passed");
